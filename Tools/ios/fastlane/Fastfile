@@ -1,6 +1,9 @@
 # Builds the Unity-exported Xcode project (../../Builds/iOS) and uploads it to TestFlight.
-# Signing is automatic: Xcode creates the certificate and profile with the App Store Connect API key
-# (passed to xcodebuild with -authenticationKey*, because the CI Mac has no Apple account signed in).
+# Signing is manual: the Apple Distribution certificate (IOS_DIST_P12) and the App Store profile
+# (IOS_PROFILE) were created once through the App Store Connect API and are stored as GitHub secrets,
+# so no iPhone has to be registered and no new certificate is made per run.
+require "base64"
+require "securerandom"
 default_platform(:ios)
 
 platform :ios do
@@ -11,34 +14,44 @@ platform :ios do
       key_content: ENV["ASC_KEY_P8"],
       in_house: false
     )
-    key_path = File.expand_path("AuthKey_#{ENV['ASC_KEY_ID']}.p8", Dir.tmpdir)
-    File.write(key_path, ENV["ASC_KEY_P8"])
-    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path} " \
-           "-authenticationKeyID #{ENV['ASC_KEY_ID']} -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID']}"
+
+    # Temporary keychain with the distribution certificate.
+    keychain = "aronex-ci"
+    kc_pass = SecureRandom.hex(16)
+    create_keychain(name: keychain, password: kc_pass, default_keychain: true, unlock: true, timeout: 3600)
+    p12 = File.join(Dir.tmpdir, "dist.p12")
+    File.binwrite(p12, Base64.decode64(ENV["IOS_DIST_P12"]))
+    import_certificate(certificate_path: p12, certificate_password: ENV["IOS_DIST_P12_PASSWORD"],
+                       keychain_name: keychain, keychain_password: kc_pass)
+
+    # App Store provisioning profile.
+    prof = File.join(Dir.tmpdir, "aronex.mobileprovision")
+    File.binwrite(prof, Base64.decode64(ENV["IOS_PROFILE"]))
+    install_provisioning_profile(path: prof)
+    profile_name = "Aronex AR AppStore CI"
 
     project = File.expand_path("../../../Builds/iOS/Unity-iPhone.xcodeproj", __dir__)
     # The build number is already set by AronexSetup.BuildiOS from BUILD_NUMBER.
-    update_code_signing_settings(
-      path: project,
-      use_automatic_signing: true,
-      team_id: ENV["APPLE_TEAM_ID"],
-      targets: ["Unity-iPhone"],
-      build_configurations: ["Release"],
-      # Sign the archive for App Store distribution: a development profile would need a registered iPhone.
-      code_sign_identity: "Apple Distribution"
-    )
+    update_code_signing_settings(path: project, use_automatic_signing: false, team_id: ENV["APPLE_TEAM_ID"],
+      targets: ["Unity-iPhone"], code_sign_identity: "Apple Distribution", profile_name: profile_name)
+    # The framework target is signed when it is embedded; it takes no profile.
+    update_code_signing_settings(path: project, use_automatic_signing: false, team_id: ENV["APPLE_TEAM_ID"],
+      targets: ["UnityFramework"], code_sign_identity: "Apple Distribution")
+
     build_app(
       project: project,
       scheme: "Unity-iPhone",
       configuration: "Release",
       export_method: "app-store",
-      xcargs: "#{auth} DEVELOPMENT_TEAM=#{ENV['APPLE_TEAM_ID']} CODE_SIGN_STYLE=Automatic",
-      export_xcargs: auth,
-      export_options: { signingStyle: "automatic", teamID: ENV["APPLE_TEAM_ID"] },
+      export_options: {
+        signingStyle: "manual",
+        teamID: ENV["APPLE_TEAM_ID"],
+        provisioningProfiles: { "com.aronex.ar" => profile_name }
+      },
       output_directory: File.expand_path("../../../Builds/ipa", __dir__)
     )
     upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
   ensure
-    File.delete(key_path) if key_path && File.exist?(key_path)
+    delete_keychain(name: "aronex-ci") rescue nil
   end
 end
