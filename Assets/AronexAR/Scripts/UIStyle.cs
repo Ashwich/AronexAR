@@ -190,8 +190,6 @@ namespace Aronex
         {
             string key = w.id + ":" + skin.id;
             if (thumbs.TryGetValue(key, out var cached) && cached != null) return cached;
-            var prefab = Resources.Load<GameObject>("Guns/" + w.id);
-            if (prefab == null) return null;
             bool hadPreview = previewCam != null && previewCam.enabled;
             SetPreview(true);   // makes sure the preview lights exist
             bool pivotOn = previewPivot.gameObject.activeSelf;
@@ -210,10 +208,8 @@ namespace Aronex
             }
             var holder = new GameObject("Thumb").transform;
             holder.position = PreviewPos;
-            var m = Instantiate(prefab, holder, false);
-            foreach (var tr in m.GetComponentsInChildren<Transform>(true))
-                if (tr.name == "HandL" || tr.name == "HandR" || tr.name.StartsWith("View")) tr.gameObject.SetActive(false);
-            PlayerWeapon.ApplyMaterials(m, skin);
+            var m = PlayerWeapon.MakeGun(w.id, holder, skin);
+            if (m == null) { DestroyImmediate(holder.gameObject); previewPivot.gameObject.SetActive(pivotOn); if (!hadPreview) SetPreview(false); return null; }
             PlayerWeapon.SetLayer(m, PreviewLayer);
             holder.rotation = Quaternion.Euler(0f, 90f, 0f);   // side view, muzzle pointing right
             var rs = m.GetComponentsInChildren<Renderer>();

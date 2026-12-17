@@ -6,7 +6,7 @@ namespace Aronex
     /// <summary>Settings screen, in-game pause menu, and the "camera access needed" screen.</summary>
     public partial class UIManager
     {
-        GameObject settingsScreen, pauseRoot, permRoot;
+        GameObject settingsScreen, creditsRoot, pauseRoot, permRoot;
         Text soundValue, swayValue, camValue, pauseSound, pauseSway, permTitle, permBody;
         Button permAction;
         bool permDismissed;
@@ -31,10 +31,51 @@ namespace Aronex
                 ARRig.OpenAppSettings);
             SettingRow("BUTTON LAYOUT", "Move and resize the FIRE, AIM and other buttons", ref y, "EDIT", ShowEditor);
             SettingRow("NEARBY DEVICES", "Multiplayer needs Local Network access (iPhone) or Wi-Fi", ref y, "OPEN", ARRig.OpenAppSettings);
+            SettingRow("CREDITS", "The artists whose 3D models are in this game", ref y, "SHOW", ShowCredits);
 
             var ver = Txt(settingsScreen.transform, "Aronex AR  v" + Application.version, 20, Dim40, TextAnchor.MiddleCenter, FontStyle.Normal);
             Place(ver.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(800f, 30f));
         }
+
+        // Model authors. The CC BY licence asks for name, title, source, licence and a note that the work was changed.
+        static readonly string[][] Credits =
+        {
+            new[] { "M4 - FPS Weapon Animations Pack (v.1)", "BarcodeGames", "m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef", "CC BY 4.0" },
+            new[] { "animated pistol (arms)", "DJMaesen", "animated-pistol-30d1b612b2334a8294b02692b8c10cf1", "CC BY 4.0" },
+            new[] { "Gun", "Dries Deryckere", "gun-a66b52ede9af472a9a9e0946154d603c", "CC BY 4.0" },
+            new[] { "M248 Machine Gun", "mercurio22", "m248-machine-gun-1b3e77ce39b04503b8b14cdc5ab87ad2", "CC BY 4.0" },
+            new[] { "Desert Eagle Gun", "attix84work", "desert-eagle-gun-1605b6c38826433fb3fe564e1d043199", "CC BY 4.0" },
+            new[] { "GORETHAX // The Chainbound Devourer", "6 (Atahan3D)", "gorethax-the-chainbound-devourer-eb3b33890c1a49e48518ff5728de2c39", "CC BY 4.0" },
+            new[] { "Zombie", "πRat (GrimZu)", "zombie-0541416bd635486f95cb3d44f8f676c1", "CC BY 4.0" },
+            new[] { "9 mm", "Slava Zemlyanik", "9-mm-5124e7fe60fb4d3ab62460609d23f365", "Sketchfab Standard" },
+            new[] { "Zombie", "David Glynch", "zombie-6ff73b06cf63405d9557720c78cf5e0c", "Sketchfab Standard" },
+        };
+
+        void ShowCredits()
+        {
+            if (creditsRoot == null)
+            {
+                creditsRoot = NewRect("Credits", settingsScreen.transform).gameObject;
+                Stretch((RectTransform)creditsRoot.transform);
+                var bg = Raw(creditsRoot.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 1f), new Color(0.03f, 0.14f, 0.2f, 1f)), Color.white, true);
+                Stretch(bg.rectTransform);
+                var title = Txt(creditsRoot.transform, "CREDITS", 64, Color.white, TextAnchor.MiddleLeft);
+                title.fontStyle = FontStyle.BoldAndItalic;
+                Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(190f, -80f), new Vector2(800f, 100f), new Vector2(0f, 0.5f));
+                FlatBtn(creditsRoot.transform, "<", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0f, 1f), new Vector2(100f, -80f), new Vector2(90f, 80f), 40, () => creditsRoot.SetActive(false));
+                var sb = new System.Text.StringBuilder("3D models from Sketchfab, changed for this game (fewer triangles, new texture sizes, new animations):\n\n");
+                foreach (var c in Credits)
+                    sb.Append("<b>").Append(c[0]).Append("</b>  by ").Append(c[1]).Append("  -  ").Append(c[3])
+                      .Append("\n<size=17><color=#8FA3B5>sketchfab.com/3d-models/").Append(c[2]).Append("</color></size>\n");
+                sb.Append("\n<size=19><color=#8FA3B5>CC BY 4.0: creativecommons.org/licenses/by/4.0     Sketchfab Standard: sketchfab.com/licenses</color></size>");
+                var t = Txt(creditsRoot.transform, sb.ToString(), 25, Color.white, TextAnchor.UpperLeft, FontStyle.Normal);
+                Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(1560f, 880f), new Vector2(0.5f, 1f));
+            }
+            creditsRoot.SetActive(true);
+            creditsRoot.transform.SetAsLastSibling();
+        }
+
+        public void OpenCredits() => ShowCredits();
 
         /// <summary>One settings row: name, help text and a button on the right. Returns the button's label.</summary>
         Text SettingRow(string name, string help, ref float y, string button, System.Action onClick)
@@ -53,6 +94,7 @@ namespace Aronex
         public void ShowSettings()
         {
             ShowOnly(settingsScreen);
+            if (creditsRoot != null) creditsRoot.SetActive(false);
             RefreshSettings();
         }
 

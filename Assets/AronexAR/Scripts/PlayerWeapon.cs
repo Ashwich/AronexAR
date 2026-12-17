@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace Aronex
 {
     /// <summary>
-    /// First-person weapon: realistic gun + gloved hands (Blender models), drawn by a separate viewmodel camera.
+    /// First-person weapon: gun + animated arms (RigModel files), drawn by a separate viewmodel camera.
     /// The gun sways and bobs with real phone movement (turning, walking, leaning, crouching), recoils,
     /// ejects casings, and plays per-gun reload / pump / bolt animations. Input comes from the on-screen buttons
     /// (UIManager) or, in PC test mode, from mouse and keyboard.
@@ -17,10 +17,10 @@ namespace Aronex
         public static PlayerWeapon I { get; private set; }
 
         public const int VMLayer = 30;
-        public const float VMFov = 50f;   // must match VM_FOV in Tools/blender/make_guns.py
+        public const float VMFov = 50f;   // the poses in Tools/blender/vm are composed for this view
         public static readonly Color FlashColor = new Color(1f, 0.72f, 0.35f);
 
-        enum Act { None, Reload, Shells, Pump, Bolt, Swap, Throw }
+        enum Act { None, Reload, ShellOpen, Shells, ShellClose, Pump, Bolt, Swap, Throw }
 
         // ---- public state for the HUD ----
         public WeaponDef Def => slots[slot];
@@ -31,11 +31,28 @@ namespace Aronex
         /// <summary>Every round you carry, in all guns.</summary>
         public int TotalAmmo { get { int n = 0; for (int i = 0; i < ammo.Count; i++) n += ammo[i] + reserve[i]; return n; } }
         public bool OutOfAmmo => Ammo <= 0 && Reserve <= 0;
-        public static int StartReserve(WeaponDef w) => w.mag * 3;
-        public static int ReserveMax(WeaponDef w) => w.mag * 6;
+        public static int StartReserve(WeaponDef w) => Mathf.RoundToInt(w.mag * w.startMags);
+        public static int ReserveMax(WeaponDef w) => Mathf.RoundToInt(w.mag * w.maxMags);
+        /// <summary>Ammo the player is shortest of: the gun in hands if it is low, else the other gun's.</summary>
+        public AmmoType NeededAmmo
+        {
+            get
+            {
+                int best = slot; float low = 2f;
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    float f = (ammo[i] + reserve[i]) / (float)(slots[i].mag + ReserveMax(slots[i])) - (i == slot ? 0.1f : 0f);
+                    if (f < low) { low = f; best = i; }
+                }
+                return slots[best].ammo;
+            }
+        }
+        /// <summary>Less than one magazine left for some gun you carry.</summary>
+        public bool LowAmmo { get { for (int i = 0; i < slots.Count; i++) if (ammo[i] + reserve[i] < slots[i].mag) return true; return false; } }
         public int MagSize => Def.mag;
-        public bool Reloading => act == Act.Reload || act == Act.Shells;
-        public float ReloadProgress => act == Act.Reload ? actT : act == Act.Shells ? (float)Ammo / Def.mag : 0f;
+        public bool Reloading => act == Act.Reload || InShells;
+        bool InShells => act == Act.ShellOpen || act == Act.Shells || act == Act.ShellClose;
+        public float ReloadProgress => act == Act.Reload ? actT : InShells ? (float)Ammo / Def.mag : 0f;
         public bool Aiming => adsTarget;
         public float AimBlend => ads;
         public bool HasSecondary => slots.Count > 1;
@@ -61,16 +78,20 @@ namespace Aronex
         int slot, pendingSlot;
 
         Camera cam, vmCam;
-        Transform pivot, model, muzzle, eject, viewHip, viewADS, mag, slide, bolt, pump, trigger, handL, handR, palmL, loadPort;
-        Vector3 magBase, slideBase, boltBase, pumpBase, handLBase, palmOff, magBottom;
-        Quaternion boltBaseRot, trigBaseRot;
-        readonly List<Renderer> magRenderers = new List<Renderer>();
-        GameObject flash1, flash2, heldGrenade, heldShell;
+        Transform pivot, model, muzzle, eject, slide, trigger, cylinder;
+        RigModel rig, grenadeArm;
+        Renderer roundR;
+        readonly List<Renderer> shown = new List<Renderer>();   // everything the scope hides
+        bool shownOn;
+        string slidePart;
+        float slideTravel, cylAngle, cylTarget, armAway;
+        int leftArm0, leftArm1;                                  // range of the left arm's bones
+        GameObject flash1, flash2, heldGrenade;
         Light flashLight;
 
         Act act;
         float actT, actDur, nextFire, ads, recoil, kickPitch, kickYaw, bobPhase, swapDir, slideBack, flashT, throwT;
-        bool adsTarget, chambered = true, emptyReload, magDropped, magInserted, racked, grenadeAim, grenadeThrown;
+        bool adsTarget, chambered = true, emptyReload, magOutDone, magInserted, opened, slapped, racked, grenadeAim, grenadeThrown;
         Quaternion lagRot;
         Vector3 prevCamPos, velS;
         bool firstFrame = true;
@@ -102,6 +123,7 @@ namespace Aronex
             flashLight.color = FlashColor;
             flashLight.intensity = 0f;
 
+            QualitySettings.skinWeights = SkinWeights.FourBones;
             Skin = Progression.Equipped;
             SetLoadout(Economy.Equipped);
         }
@@ -136,6 +158,17 @@ namespace Aronex
             if (model != null) ApplyMaterials(model.gameObject, s);
         }
 
+        /// <summary>A gun without hands, for the armory, menu and card pictures.</summary>
+        public static GameObject MakeGun(string id, Transform parent, GunSkin skin)
+        {
+            var m = RigModel.Create(id, parent, "Gun_" + id);
+            if (m == null) return null;
+            var round = m.Part("Round");            // loose rounds only exist while reloading
+            if (round != null) DestroyImmediate(round.gameObject);
+            ApplyMaterials(m.gameObject, skin);
+            return m.gameObject;
+        }
+
         public static GameObject Props
         {
             get
@@ -163,16 +196,24 @@ namespace Aronex
             return go;
         }
 
-        /// <summary>Swaps the FBX's imported materials for tuned game materials by name.</summary>
+        /// <summary>Gives every renderer its game materials, by slot name.</summary>
         public static void ApplyMaterials(GameObject root, GunSkin skin)
         {
             string gid = root.name.Replace("(Clone)", "").Replace("Gun_", "").Trim();
+            bool rigged = root.GetComponent<RigModel>() != null;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 var mats = r.sharedMaterials;
+                var slotNames = r.GetComponent<MatSlots>();
+                if (slotNames == null && rigged) continue;   // muzzle flash and the like
+                if (slotNames == null)   // first time: remember the model's own names
+                {
+                    slotNames = r.gameObject.AddComponent<MatSlots>();
+                    slotNames.names = System.Array.ConvertAll(mats, x => x != null ? x.name.Replace(" (Instance)", "") : "");
+                }
                 for (int i = 0; i < mats.Length; i++)
                 {
-                    string n = mats[i] != null ? mats[i].name.Replace(" (Instance)", "") : "";
+                    string n = slotNames.names[i];
                     int dot = n.IndexOf('.');
                     if (dot > 0) n = n.Substring(0, dot);
                     mats[i] = GameMat(n, skin, gid);
@@ -185,6 +226,14 @@ namespace Aronex
 
         static Material GameMat(string n, GunSkin s, string gid)
         {
+            if (n.StartsWith("P:")) return RigMats.Get(n.Substring(2), s);   // textured model
+            switch (n)   // cartridges and loaders
+            {
+                case "RBrass": return Mats.Lit(new Color(0.85f, 0.65f, 0.3f), 0.9f, 0.65f);
+                case "RMetal": return Mats.Lit(new Color(0.42f, 0.42f, 0.44f), 0.9f, 0.6f);
+                case "RPolymer": return Mats.Lit(new Color(0.08f, 0.08f, 0.09f), 0.05f, 0.4f);
+                case "RShellRed": return Mats.Lit(new Color(0.65f, 0.07f, 0.05f), 0f, 0.5f);
+            }
             if (n == "Metal" || n == "Polymer" || n == "Accent" || n == "Brass")
             {
                 var painted = PaintMat(gid, n, s);
@@ -200,12 +249,6 @@ namespace Aronex
                 case "Accent":
                     if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.14f, 0.142f, 0.15f), 0.35f, 0.5f);
                     return s.pattern != SkinPattern.Solid ? PatternMat(s, false) : GunSurface.Get(GunSurface.Kind.Finish, s.body, 0.3f, 0.48f);
-                // Tactical gloves: textured fabric, darker hard knuckle guard and wrist strap.
-                case "Glove": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.2f, 0.19f, 0.17f), 0f, 0.15f);
-                case "GlovePad": return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.07f, 0.07f, 0.075f), 0.05f, 0.35f);
-                // Imported models (GLB): their own painted texture from Resources/GunTex.
-                case "Tex": return TexMat(gid);
-                case "Sleeve": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.27f, 0.29f, 0.22f), 0f, 0.1f);
                 case "Glass": return Mats.Alpha(new Color(0.35f, 0.75f, 0.9f, 0.28f));
                 case "Emit": return Mats.Glow(new Color(1f, 0.1f, 0.08f), 4f);
                 case "Brass": return Mats.Lit(new Color(0.85f, 0.65f, 0.3f), 0.9f, 0.65f);
@@ -213,9 +256,6 @@ namespace Aronex
                 case "ShellRed": return Mats.Lit(new Color(0.65f, 0.07f, 0.05f), 0f, 0.5f);
                 case "Gold": return Mats.Glow(new Color(1f, 0.78f, 0.22f), 0.35f);
                 case "Olive": return Mats.Lit(new Color(0.3f, 0.34f, 0.2f), 0.1f, 0.35f);
-                case "Skin": return Mats.Lit(new Color(0.8f, 0.58f, 0.46f), 0f, 0.38f);
-                case "Nail": return Mats.Lit(new Color(0.9f, 0.72f, 0.66f), 0f, 0.6f);
-                case "Watch": return Mats.Lit(new Color(0.06f, 0.06f, 0.065f), 0.2f, 0.45f);
                 default: return Mats.Lit(new Color(0.15f, 0.15f, 0.16f), 0.3f, 0.4f);
             }
         }
@@ -257,15 +297,19 @@ namespace Aronex
             return m;
         }
 
-        static Material TexMat(string gid)
+        /// <summary>Puts a gun skin on a textured model's material.</summary>
+        public static void SkinOnto(Material m, GunSkin s)
         {
-            string key = "tex_" + gid;
-            if (patternMats.TryGetValue(key, out var m) && m != null) return m;
-            m = new Material(Mats.Lit(Color.white, 0.45f, 0.5f));
-            m.mainTexture = Resources.Load<Texture2D>("GunTex/" + gid);
-            m.color = Color.white;
-            patternMats[key] = m;
-            return m;
+            bool solid = s.pattern == SkinPattern.Solid, carbon = s.pattern == SkinPattern.Carbon, metal = s.id == "gold";
+            if (!solid)
+            {
+                if (!patternTex.TryGetValue(s.id, out var pt) || pt == null) patternTex[s.id] = pt = PatternTex(s);
+                m.SetTexture("_SkinTex", pt);
+            }
+            m.SetColor("_SkinColor", solid ? s.body : Color.white);
+            m.SetFloat("_Skin", 0.92f);
+            m.SetFloat("_SkinMetal", metal ? 0.9f : 0.3f);
+            m.SetFloat("_SkinSmooth", metal ? 0.75f : carbon ? 0.62f : 0.5f);
         }
 
         static readonly Dictionary<string, Material> patternMats = new Dictionary<string, Material>();
@@ -347,43 +391,34 @@ namespace Aronex
         {
             Skin = Progression.EquippedFor(w.id);
             if (model != null) Destroy(model.gameObject);
-            var prefab = Resources.Load<GameObject>("Guns/" + w.id);
-            if (prefab == null) { Debug.LogError("[Aronex] Missing gun model Resources/Guns/" + w.id); return; }
-            model = Instantiate(prefab, pivot, false).transform;
-            model.name = "Gun_" + w.id;
-            SetLayer(model.gameObject, VMLayer);
+            rig = RigModel.Create(w.id, pivot, "Gun_" + w.id);
+            if (rig == null) { model = null; return; }
+            rig.AddArms();
+            model = rig.transform;
             ApplyMaterials(model.gameObject, Skin);
+            leftArm0 = rig.BoneIndex("L_arm_02");
+            leftArm1 = rig.BoneIndex("R_arm_025");
 
-            muzzle = Find("Muzzle"); eject = Find("Eject"); viewHip = Find("ViewHip"); viewADS = Find("ViewADS");
-            mag = Find("Mag"); slide = Find("Slide"); bolt = Find("Bolt"); pump = Find("Pump"); trigger = Find("Trigger");
-            handL = Find("HandL"); handR = Find("HandR"); palmL = Find("PalmL"); loadPort = Find("LoadPort");
+            muzzle = Marker("muzzle"); eject = Marker("eject");
+            SetLayer(model.gameObject, VMLayer);
+            trigger = rig.Part("Trigger"); cylinder = rig.Part("Cylinder");
+            // What cycles on every shot: the slide, or a visible bolt that the empty reload starts with locked back.
+            slidePart = rig.Part("Slide") != null ? "Slide" : w.mode == FireMode.Auto && rig.Travel("Bolt", "empty") > 0.01f ? "Bolt" : null;
+            slide = slidePart != null ? rig.Part(slidePart) : null;
+            slideTravel = slide != null ? Mathf.Clamp(rig.Travel(slidePart, "empty"), 0.02f, 0.06f) : 0f;
+            cylAngle = cylTarget = 0f;
 
-            // Stocks sit behind the camera in first person.
-            foreach (var r in model.GetComponentsInChildren<Renderer>())
-                if (r.name == "Stock" || r.name == "BufferTube" || r.name == "ButtPad") r.enabled = false;
-
-            magRenderers.Clear();
-            if (mag != null)
+            shown.Clear();
+            roundR = null;
+            foreach (var r in rig.Renderers)
             {
-                magBase = mag.localPosition;
-                magRenderers.AddRange(mag.GetComponentsInChildren<Renderer>());
-                var b = new Bounds(model.InverseTransformPoint(magRenderers[0].bounds.center), Vector3.zero);
-                foreach (var r in magRenderers)
-                {
-                    b.Encapsulate(model.InverseTransformPoint(r.bounds.min));
-                    b.Encapsulate(model.InverseTransformPoint(r.bounds.max));
-                }
-                magBottom = new Vector3(b.center.x, b.min.y, b.center.z);
+                if (r.name == "Stock") r.enabled = false;          // sits behind the camera in first person
+                else if (r.name == "Round") { roundR = r; r.enabled = false; }
+                else shown.Add(r);
             }
-            if (slide != null) slideBase = slide.localPosition;
-            if (bolt != null) { boltBase = bolt.localPosition; boltBaseRot = bolt.localRotation; }
-            if (pump != null) pumpBase = pump.localPosition;
-            if (trigger != null) trigBaseRot = trigger.localRotation;
-            if (handL != null)
-            {
-                handLBase = handL.localPosition;
-                palmOff = palmL != null ? palmL.localPosition - handLBase : new Vector3(0f, 0.03f, 0.05f);
-            }
+            shownOn = true;
+            rig.Play("idle", 0f);
+            rig.Sample(0f, 0f);
 
             // Muzzle flash: two crossed glowing quads.
             flash1 = Prim.GlowQuad(muzzle, new Vector3(0f, 0f, 0.03f), 0.11f, FlashColor, false);
@@ -393,15 +428,18 @@ namespace Aronex
             SetLayer(flash1, VMLayer); SetLayer(flash2, VMLayer);
             flash1.SetActive(false); flash2.SetActive(false);
 
-            chambered = true;
-            slideBack = 0f;
+            chambered = Ammo > 0;
+            slideBack = chambered ? 0f : 1f;
             firstFrame = true;
         }
 
-        Transform Find(string n)
+        /// <summary>A named point on the gun that moves with it.</summary>
+        Transform Marker(string n)
         {
-            foreach (var t in model.GetComponentsInChildren<Transform>(true)) if (t.name == n) return t;
-            return null;
+            var t = new GameObject(n).transform;
+            t.SetParent(rig.Rig, false);
+            t.localPosition = rig.File.Marker(n);
+            return t;
         }
 
         public static void SetLayer(GameObject go, int layer)
@@ -421,7 +459,6 @@ namespace Aronex
             }
             act = Act.None;
             chambered = true;
-            if (mag != null) { mag.localPosition = magBase; SetMagVisible(true); }
             CancelGrenade();
         }
 
@@ -431,17 +468,21 @@ namespace Aronex
             if (gm.State != GameState.Playing || !Alive || act != Act.None || Ammo >= Def.mag || grenadeAim) return;
             if (Reserve <= 0) { NoAmmo(); return; }
             emptyReload = Ammo == 0;
-            if (Def.shellReload)
-            {
-                act = Act.Shells;
-                actT = 0f;
-                actDur = Def.reload;
-                return;
-            }
-            act = Act.Reload;
+            magOutDone = magInserted = opened = slapped = racked = false;
+            if (Def.shellReload) Begin(Act.ShellOpen, "open");
+            else Begin(Act.Reload, emptyReload ? "empty" : "reload");
+        }
+
+        /// <summary>Starts an action that plays one of the gun's own animation clips.</summary>
+        void Begin(Act a, string clip)
+        {
+            act = a;
             actT = 0f;
-            actDur = Def.reload * (emptyReload ? 1f : 0.85f);
-            magDropped = magInserted = racked = false;
+            var c = rig.File.Get(clip);
+            // The clip sets the pace; the FAST RELOAD upgrade shortens it.
+            float speed = Reloading ? Def.reload / Mathf.Max(0.01f, Weapons.Get(Def.id).reload) : 1f;
+            actDur = (c != null ? c.dur : 0.5f) * speed;
+            rig.Play(clip, 0.08f);
         }
 
         public void Swap()
@@ -458,8 +499,6 @@ namespace Aronex
 
         void CancelAction()
         {
-            if (act == Act.Reload && mag != null) { mag.localPosition = magBase; SetMagVisible(true); }
-            if (heldShell != null) Destroy(heldShell);
             act = Act.None;
         }
 
@@ -469,8 +508,8 @@ namespace Aronex
 
         public void BeginGrenade()
         {
-            if (Grenades <= 0 || grenadeAim || act == Act.Throw || GameManager.I.State != GameState.Playing || !Alive) return;
-            if (act == Act.Reload || act == Act.Shells) CancelAction();
+            if (Grenades <= 0 || grenadeAim || act == Act.Throw || act == Act.Swap || GameManager.I.State != GameState.Playing || !Alive) return;
+            if (act != Act.None) CancelAction();
             grenadeAim = true;
             grenadeThrown = false;
             adsTarget = false;
@@ -481,7 +520,28 @@ namespace Aronex
                 SetLayer(heldGrenade, VMLayer);
             }
             heldGrenade.SetActive(true);
-            heldGrenade.transform.localPosition = new Vector3(-0.16f, -0.2f, 0.32f);
+            if (grenadeArm == null)
+            {
+                grenadeArm = RigModel.Create("arms", vmCam.transform, "GrenadeArm");
+                ApplyMaterials(grenadeArm.gameObject, Skin);
+                SetLayer(grenadeArm.gameObject, VMLayer);
+                grenadeArm.Part("ArmR").gameObject.SetActive(false);
+                grenadeArm.Play("gren", 0f);
+                grenadeArm.Sample(0f, 0f);
+            }
+            grenadeArm.gameObject.SetActive(true);
+            nadeUp = 0f;
+            PlaceGrenade(GrenadeRest);
+        }
+
+        static readonly Vector3 GrenadeRest = new Vector3(-0.13f, -0.12f, 0.38f);
+        float nadeUp;
+
+        void PlaceGrenade(Vector3 p)
+        {
+            p += Vector3.down * 0.3f * (1f - Ease(nadeUp));
+            if (heldGrenade != null) heldGrenade.transform.localPosition = p;
+            if (grenadeArm != null) grenadeArm.transform.localPosition = p;
         }
 
         public void ReleaseGrenade()
@@ -503,6 +563,7 @@ namespace Aronex
             grenadeAim = false;
             Grenade.HideArc();
             if (heldGrenade != null) heldGrenade.SetActive(false);
+            if (grenadeArm != null) grenadeArm.gameObject.SetActive(false);
         }
 
         // ================= update =================
@@ -617,10 +678,11 @@ namespace Aronex
             flashLight.intensity = 2.5f;
             UIManager.I.CrosshairKick(w.kick);
             if (slide != null) slideBack = 1f;
-            if (w.mode == FireMode.Semi || w.mode == FireMode.Auto) EjectCasing("Casing", 1f);
-            if (w.mode == FireMode.Pump && Ammo > 0) { act = Act.Pump; actT = 0f; actDur = 0.62f; racked = false; }
-            if (w.mode == FireMode.Bolt && Ammo > 0) { act = Act.Bolt; actT = 0f; actDur = 1.0f; racked = false; }
-            if (Ammo == 0 && Def.shellReload == false && Reserve > 0) Invoke(nameof(AutoReload), 0.35f);
+            cylTarget += 60f;   // revolvers turn to the next round
+            if (cylinder == null && (w.mode == FireMode.Semi || w.mode == FireMode.Auto)) EjectCasing("Casing", 1f);
+            if (w.mode == FireMode.Pump && Ammo > 0) { racked = false; Begin(Act.Pump, "pump"); }
+            if (w.mode == FireMode.Bolt && Ammo > 0) { racked = false; Begin(Act.Bolt, "bolt"); }
+            if (Ammo == 0 && Reserve > 0) Invoke(nameof(AutoReload), 0.35f);
             if (Ammo == 0 && Reserve == 0) Invoke(nameof(NoAmmo), 0.3f);
         }
 
@@ -633,27 +695,27 @@ namespace Aronex
             if (Time.time - lastNoAmmoMsg > 3f)
             {
                 lastNoAmmoMsg = Time.time;
-                UIManager.I?.Toast("OUT OF AMMO  -  find an ammo crate (yellow light / radar)");
+                UIManager.I?.Toast("OUT OF AMMO  -  find an ammo crate (light beam / radar)");
                 GameManager.I?.RequestAmmoCrate();
             }
         }
 
-        /// <summary>Adds magazines' worth of spare rounds (gun in hands / other gun). Returns rounds added.</summary>
-        public int AddAmmo(float magsHeld, float magsOther)
+        /// <summary>Adds magazines' worth of spare rounds to the guns that use this ammo. Returns rounds added.</summary>
+        public int AddAmmo(AmmoType type, float mags)
         {
             int added = 0;
             for (int i = 0; i < slots.Count; i++)
             {
-                float m = i == slot ? magsHeld : magsOther;
-                int want = Mathf.CeilToInt(slots[i].mag * m);
-                int room = ReserveMax(slots[i]) - reserve[i];
-                int n = Mathf.Clamp(want, 0, room);
+                if (slots[i].ammo != type) continue;
+                int n = Mathf.Clamp(Mathf.CeilToInt(slots[i].mag * mags * slots[i].startMags / 3f), 0, ReserveMax(slots[i]) - reserve[i]);
                 reserve[i] += n;
                 added += n;
             }
             if (added > 0 && Ammo == 0 && act == Act.None) Invoke(nameof(AutoReload), 0.2f);
             return added;
         }
+
+        public bool Uses(AmmoType type) { foreach (var s in slots) if (s.ammo == type) return true; return false; }
 
         void AutoReload() => StartReload();
 
@@ -707,22 +769,18 @@ namespace Aronex
             return cam.ScreenToWorldPoint(sp);
         }
 
-        void EjectCasing(string prop, float speed)
+        void EjectCasing(string prop, float speed, Transform from = null)
         {
-            if (eject == null) return;
+            if (from == null) from = eject;
+            if (from == null) return;
             var c = MakeProp(prop, vmCam.transform);
             SetLayer(c, VMLayer);
-            c.transform.position = eject.position;
+            c.transform.position = from.position;
             c.transform.rotation = model.rotation * Quaternion.Euler(0f, 90f, 0f);
             var e = c.AddComponent<Ejected>();
             e.vel = new Vector3(Random.Range(0.7f, 1f), Random.Range(0.6f, 0.9f), Random.Range(-0.25f, 0.05f)) * speed;
             e.spin = new Vector3(Random.Range(-900f, 900f), Random.Range(-1400f, 1400f), Random.Range(-300f, 300f));
             if (Random.value < 0.35f) Sfx.Play("casing", 0.12f, Random.Range(0.9f, 1.2f));
-        }
-
-        void SetMagVisible(bool v)
-        {
-            foreach (var r in magRenderers) if (r != null) r.enabled = v;
         }
 
         // ================= actions =================
@@ -733,7 +791,9 @@ namespace Aronex
             switch (act)
             {
                 case Act.Reload: UpdateReload(); break;
+                case Act.ShellOpen: if (actT >= 1f) NextShell(); break;
                 case Act.Shells: UpdateShells(); break;
+                case Act.ShellClose: if (actT >= 1f) EndShells(); break;
                 case Act.Pump: UpdatePump(); break;
                 case Act.Bolt: UpdateBolt(); break;
                 case Act.Swap:
@@ -758,85 +818,78 @@ namespace Aronex
             }
         }
 
+        /// <summary>True once, when the running clip reaches one of its events.</summary>
+        bool Passed(string ev, ref bool done)
+        {
+            float t = rig.Clip != null ? rig.Clip.Event(ev) : -1f;
+            if (done || t < 0f || actT < t) return false;
+            return done = true;
+        }
+
         void UpdateReload()
         {
-            float p = actT;
-            if (!magDropped && p >= 0.1f) Sfx.Play("magout", 0.6f);
-            if (!magDropped && p >= 0.3f)
+            bool belt = Def.ammo == AmmoType.Belt;
+            if (Passed("open", ref opened)) Sfx.Play("rack", 0.5f, cylinder != null ? 1.4f : 0.7f);
+            if (Passed("out", ref magOutDone))
             {
-                magDropped = true;
-                if (mag != null)
-                {
-                    var drop = Instantiate(mag.gameObject, vmCam.transform, true);
-                    drop.name = "DroppedMag";
-                    var e = drop.AddComponent<Ejected>();
-                    e.vel = vmCam.transform.InverseTransformDirection(-model.up) * 0.6f + new Vector3(0f, 0f, -0.1f);
-                    e.spin = new Vector3(Random.Range(-200f, 200f), 0f, Random.Range(-150f, 150f));
-                    e.life = 0.7f;
-                    SetMagVisible(false);
-                }
+                Sfx.Play("magout", 0.6f, belt ? 0.75f : 1f);
+                if (cylinder != null)
+                    for (int i = Ammo; i < Def.mag; i++) EjectCasing("Casing", Random.Range(0.1f, 0.4f), cylinder);
             }
-            if (!magInserted && p >= 0.48f) SetMagVisible(true);
-            if (!magInserted && p >= 0.66f)
+            if (Passed("put", ref magInserted))
             {
-                magInserted = true;
                 int take = Mathf.Min(Def.mag - ammo[slot], reserve[slot]);
                 ammo[slot] += take;
                 reserve[slot] -= take;
-                Sfx.Play("magin", 0.7f);
+                Sfx.Play("magin", 0.7f, belt ? 0.75f : 1f);
             }
-            if (!racked && p >= 0.8f && emptyReload)
+            if (Passed("slap", ref slapped)) Sfx.Play("magin", 0.5f, 0.8f);
+            if (Passed("rack", ref racked))
             {
-                racked = true;
-                Sfx.Play("rack", 0.6f);
-                slideBack = 0f;
+                Sfx.Play("rack", 0.6f, belt || Def.ammo == AmmoType.Heavy ? 0.8f : 1f);
+                chambered = true;
             }
-            if (p >= 1f)
+            if (actT >= 1f)
             {
                 act = Act.None;
                 chambered = true;
-                if (mag != null) mag.localPosition = magBase;
-                SetMagVisible(true);
                 Sfx.Play("beep", 0.15f, 1.8f);
             }
         }
 
+        void NextShell()
+        {
+            if (Ammo < Def.mag && reserve[slot] > 0 && !FireHeld) { magInserted = false; Begin(Act.Shells, "shell"); }
+            else Begin(Act.ShellClose, "close");
+        }
+
         void UpdateShells()
         {
-            // Each cycle: hand takes a shell to the loading port and pushes it in.
-            if (heldShell == null && actT < 0.5f && reserve[slot] <= 0) { act = Act.None; return; }
-            if (heldShell == null && actT < 0.5f)
+            // Each cycle the hand brings one shell to the loading port and pushes it in.
+            if (Passed("put", ref magInserted))
             {
-                heldShell = MakeProp("Shell", handL);
-                SetLayer(heldShell, VMLayer);
-                heldShell.transform.localPosition = palmOff + new Vector3(0f, 0.018f, 0f);
-                heldShell.transform.localRotation = Quaternion.identity;
-            }
-            if (actT >= 0.7f && heldShell != null)
-            {
-                Destroy(heldShell);
-                heldShell = null;
-                if (reserve[slot] > 0 && Ammo < Def.mag) { ammo[slot]++; reserve[slot]--; }
+                ammo[slot]++;
+                reserve[slot]--;
                 Sfx.Play("shellin", 0.6f, Random.Range(0.95f, 1.05f));
             }
-            if (actT >= 1f)
-            {
-                if (Ammo < Def.mag && reserve[slot] > 0 && !FireHeld) { actT = 0f; return; }
-                if (emptyReload) { act = Act.Pump; actT = 0f; actDur = 0.62f; racked = false; return; }
-                act = Act.None;
-            }
-            if (FireHeld && Ammo > 0 && actT < 0.3f)
-            {
-                if (heldShell != null) Destroy(heldShell);
-                act = Act.None;
-            }
+            if (actT >= 1f) NextShell();
+        }
+
+        void EndShells()
+        {
+            act = Act.None;
+            chambered = Ammo > 0;
+            if (!emptyReload || Ammo <= 0) return;
+            emptyReload = false;
+            racked = true;          // nothing in the chamber to throw out
+            Sfx.Play("pump", 0.7f);
+            Begin(Act.Pump, "pump");
         }
 
         void UpdatePump()
         {
-            if (!racked && actT >= 0.45f)
+            if (Passed("rack", ref racked))
             {
-                racked = true;
                 Sfx.Play("pump", 0.7f);
                 EjectCasing("Shell", 1.1f);
             }
@@ -845,9 +898,8 @@ namespace Aronex
 
         void UpdateBolt()
         {
-            if (!racked && actT >= 0.5f)
+            if (Passed("rack", ref racked))
             {
-                racked = true;
                 Sfx.Play("rack", 0.7f, 0.85f);
                 EjectCasing("Casing", 1f);
             }
@@ -867,8 +919,8 @@ namespace Aronex
             // --- motion from the phone (sway, bob, lean, crouch) ---
             if (firstFrame) { lagRot = ct.rotation; prevCamPos = ct.position; velS = Vector3.zero; firstFrame = false; }
             // Sway setting (0 off .. 2 heavy): how far the gun trails and swings behind your real hand motion.
-            float sw = Settings.Sway;
-            lagRot = Quaternion.Slerp(lagRot, ct.rotation, 1f - Mathf.Exp(-(12f - sw * 3f) * dt));
+            float sw = Mathf.Min(2.6f, Settings.Sway * w.sway);   // heavy guns trail more
+            lagRot = Quaternion.Slerp(lagRot, ct.rotation, 1f - Mathf.Exp(-Mathf.Max(4f, 12f - sw * 3f) * dt));
             Vector3 lagE = (Quaternion.Inverse(ct.rotation) * lagRot).eulerAngles;
             lagE = new Vector3(Mathf.DeltaAngle(0, lagE.x), Mathf.DeltaAngle(0, lagE.y), Mathf.DeltaAngle(0, lagE.z));
             lagE = Vector3.ClampMagnitude(lagE, 6f + 12f * sw) * Mathf.Min(1f, sw * 1.5f);
@@ -888,13 +940,14 @@ namespace Aronex
             float breathe = Mathf.Sin(Time.time * 1.6f) * 0.0014f * steady;
 
             // ADS blend
-            ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw ? 1f : 0f, dt * 5.5f);
+            ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw && !Reloading ? 1f : 0f, dt * 5.5f);
             float a = Ease(ads);
             if (UIManager.I != null) UIManager.I.SetScope(w.scope && a > 0.95f);
-            if (model != null)
+            bool visible = !(w.scope && a > 0.95f);
+            if (visible != shownOn)
             {
-                foreach (var r in model.GetComponentsInChildren<Renderer>())
-                    if (w.scope) r.enabled = a < 0.95f && r.name != "Stock" && r.name != "BufferTube" && r.name != "ButtPad";
+                shownOn = visible;
+                foreach (var r in shown) r.enabled = visible;
             }
 
             // --- recoil spring ---
@@ -903,10 +956,10 @@ namespace Aronex
             kickYaw = Mathf.Lerp(kickYaw, 0f, 1f - Mathf.Exp(-9f * dt));
             float rk = recoil * recoil;
 
-            // --- base pose (hip <-> ADS) from the model's ViewHip / ViewADS markers ---
+            // --- base pose (hip <-> ADS) from the model's hip / ads eye points ---
             Quaternion hipRot = Quaternion.Euler(0f, w.hipYaw, 0f);
-            Vector3 hipPos = -(hipRot * viewHip.localPosition) + w.hipOffset;
-            Vector3 adsPos = -viewADS.localPosition;
+            Vector3 hipPos = -(hipRot * rig.File.Marker("hip")) + w.hipOffset;
+            Vector3 adsPos = -rig.File.Marker("ads");
             model.localRotation = Quaternion.Slerp(hipRot, Quaternion.identity, a);
             model.localPosition = Vector3.Lerp(hipPos, adsPos, a);
 
@@ -916,24 +969,6 @@ namespace Aronex
             float p = actT;
             switch (act)
             {
-                case Act.Reload:
-                {
-                    float tilt = Window(p, 0f, 0.16f) * (1f - Window(p, 0.84f, 1f));
-                    extraRot += new Vector3(-10f, -8f, 24f) * tilt;
-                    extraPos += new Vector3(-0.02f, 0.02f, -0.02f) * tilt;
-                    float rack = Window(p, 0.78f, 0.84f) * (1f - Window(p, 0.84f, 0.9f));
-                    extraRot += new Vector3(-6f, 0f, -6f) * rack;
-                    break;
-                }
-                case Act.Shells:
-                    extraRot += new Vector3(-6f, 0f, -28f) * Window(Mathf.Min(p, 0.2f) * 5f, 0f, 1f);
-                    break;
-                case Act.Pump:
-                    extraRot += new Vector3(-4f, 0f, 3f) * Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI);
-                    break;
-                case Act.Bolt:
-                    extraRot += new Vector3(-6f, 0f, 10f) * Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI);
-                    break;
                 case Act.Swap:
                 {
                     float down = p < 0.45f ? Window(p, 0f, 0.45f) : 1f - Window(p, 0.45f, 1f);
@@ -946,11 +981,10 @@ namespace Aronex
                     float d = Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI);
                     extraPos += new Vector3(0.05f, -0.08f, 0f) * d;
                     extraRot += new Vector3(15f, 0f, -12f) * d;
-                    if (heldGrenade != null && heldGrenade.activeSelf)
-                    {
-                        float k = Window(p, 0f, 0.35f);
-                        heldGrenade.transform.localPosition = Vector3.Lerp(new Vector3(-0.16f, -0.2f, 0.32f), new Vector3(-0.02f, 0.05f, 0.7f), k);
-                    }
+                    nadeUp = 1f;
+                    // The arm swings up and forward, lets go, and drops out of view.
+                    PlaceGrenade(p < 0.35f ? Vector3.Lerp(GrenadeRest, new Vector3(-0.08f, 0.04f, 0.5f), Window(p, 0f, 0.35f))
+                                           : Vector3.Lerp(new Vector3(-0.08f, 0.04f, 0.5f), new Vector3(-0.15f, -0.5f, 0.35f), Window(p, 0.38f, 0.8f)));
                     break;
                 }
             }
@@ -958,8 +992,8 @@ namespace Aronex
             {
                 extraPos += new Vector3(0.03f, -0.05f, 0f);
                 extraRot += new Vector3(8f, 0f, -6f);
-                if (heldGrenade != null)
-                    heldGrenade.transform.localPosition = new Vector3(-0.15f, -0.16f, 0.32f) + new Vector3(0f, Mathf.Sin(Time.time * 3f) * 0.004f, 0f);
+                nadeUp = Mathf.MoveTowards(nadeUp, 1f, dt * 5f);
+                PlaceGrenade(GrenadeRest + new Vector3(0f, Mathf.Sin(Time.time * 3f) * 0.004f, 0f));
             }
 
             // --- compose onto the pivot, rotating around the gun's centre ---
@@ -977,68 +1011,28 @@ namespace Aronex
             pivot.localRotation = rot;
             pivot.localPosition = centre - rot * centre + pos;
 
-            // --- moving parts ---
-            slideBack = Mathf.MoveTowards(slideBack, chambered || Ammo > 0 ? 0f : 1f, dt * 14f);
-            if (slide != null) slide.localPosition = slideBase + Vector3.back * 0.026f * Mathf.Max(slideBack, act == Act.Reload ? Window(p, 0.78f, 0.82f) * (1f - Window(p, 0.84f, 0.88f)) : 0f);
-            if (trigger != null) trigger.localRotation = trigBaseRot * Quaternion.Euler(FireHeld ? 14f : 0f, 0f, 0f);
-            if (bolt != null)
-            {
-                float lift = 0f, back = 0f;
-                if (act == Act.Bolt) { lift = Window(p, 0f, 0.2f) * (1f - Window(p, 0.8f, 1f)); back = Window(p, 0.22f, 0.45f) * (1f - Window(p, 0.55f, 0.78f)); }
-                if (act == Act.Reload && w.id != "p9") back = Window(p, 0.76f, 0.81f) * (1f - Window(p, 0.83f, 0.88f));
-                bolt.localPosition = boltBase + Vector3.back * (w.id == "ls" ? 0.075f : 0.055f) * back;
-                bolt.localRotation = boltBaseRot * Quaternion.Euler(0f, 0f, w.id == "ls" ? -70f * lift : 0f);
-            }
-            float pumpBack = 0f;
-            if (act == Act.Pump) pumpBack = Window(p, 0.1f, 0.42f) * (1f - Window(p, 0.55f, 0.88f));
-            if (pump != null) pump.localPosition = pumpBase + Vector3.back * 0.075f * pumpBack;
+            // --- the gun's own animation: hands, magazine, bolt, cover, cylinder... ---
+            bool clipAct = Reloading || act == Act.Pump || act == Act.Bolt;
+            if (!clipAct) rig.Play("idle", 0.12f);
+            rig.Sample(clipAct ? actT : 0f, dt);
+            if (roundR != null) roundR.enabled = clipAct && rig.Clip.parts.ContainsKey("Round") && roundR.transform.localPosition.y > -2f;
 
-            // --- left hand ---
-            if (handL != null)
+            // --- small moves on top: slide / bolt cycling, trigger, cylinder ---
+            slideBack = Mathf.MoveTowards(slideBack, chambered || Ammo > 0 ? 0f : 1f, dt * 14f);
+            if (slide != null && !(act == Act.Reload && rig.Clip.parts.ContainsKey(slidePart)))
+                slide.localPosition += Vector3.back * slideTravel * slideBack;
+            if (trigger != null) trigger.localRotation *= Quaternion.Euler(FireHeld ? 14f : 0f, 0f, 0f);
+            cylAngle = Mathf.MoveTowards(cylAngle, cylTarget, dt * 600f);
+            if (cylinder != null) cylinder.localRotation *= Quaternion.Euler(0f, 0f, cylAngle);
+
+            // --- the left hand leaves the gun while it holds a grenade ---
+            armAway = Mathf.MoveTowards(armAway, grenadeAim || (act == Act.Throw && p < 0.75f) ? 1f : 0f, dt * 6f);
+            if (armAway > 0f && leftArm0 >= 0)
             {
-                Vector3 target = handLBase;
-                if (pump != null) target += Vector3.back * 0.075f * pumpBack;
-                if (act == Act.Reload && mag != null)
-                {
-                    float outK = Window(p, 0.1f, 0.3f);
-                    Vector3 magPos = magBase;
-                    Vector3 down = Vector3.down * 0.16f + Vector3.back * 0.02f;
-                    if (p < 0.3f) magPos = magBase + down * outK;
-                    else if (p < 0.66f) magPos = magBase + down * (1f - Window(p, 0.42f, 0.66f));
-                    mag.localPosition = magPos;
-                    Vector3 grab = magBottom + (magPos - magBase) - palmOff + new Vector3(0f, -0.012f, 0f);
-                    Vector3 away = handLBase + new Vector3(-0.05f, -0.28f, -0.12f);
-                    if (p < 0.1f) target = Vector3.Lerp(handLBase, grab, Window(p, 0f, 0.1f));
-                    else if (p < 0.3f) target = grab;
-                    else if (p < 0.42f) target = Vector3.Lerp(grab, away, Window(p, 0.3f, 0.36f) * (1f - Window(p, 0.36f, 0.42f)) + 0.0f);
-                    else if (p < 0.7f) target = grab;
-                    else if (p < 0.88f && emptyReload)
-                    {
-                        Vector3 rackPt = (slide != null ? slideBase + new Vector3(0f, 0.01f, 0.01f) : bolt != null ? boltBase + new Vector3(-0.01f, 0.01f, 0f) : handLBase) - palmOff;
-                        target = Vector3.Lerp(grab, rackPt, Window(p, 0.7f, 0.78f)) + Vector3.back * 0.05f * Window(p, 0.79f, 0.83f);
-                    }
-                    else target = Vector3.Lerp(grab, handLBase, Window(p, 0.7f, 1f));
-                }
-                if (act == Act.Reload && mag == null)
-                {
-                    // Revolver: support hand drops away to load the cylinder, then comes back.
-                    target = Vector3.Lerp(handLBase, handLBase + new Vector3(-0.05f, -0.07f, -0.04f), Window(p, 0.05f, 0.25f) * (1f - Window(p, 0.75f, 0.95f)));
-                }
-                if (act == Act.Shells && loadPort != null)
-                {
-                    Vector3 port = loadPort.localPosition - palmOff + new Vector3(0f, -0.03f, -0.01f);
-                    Vector3 below = port + new Vector3(-0.02f, -0.12f, -0.06f);
-                    if (p < 0.45f) target = Vector3.Lerp(handLBase, below, Window(p, 0f, 0.2f)) + (port - below) * Window(p, 0.2f, 0.45f);
-                    else if (p < 0.72f) target = port + Vector3.forward * 0.03f * Window(p, 0.45f, 0.7f);
-                    else target = Vector3.Lerp(port, handLBase, Window(p, 0.72f, 1f));
-                }
-                if (grenadeAim || (act == Act.Throw && !grenadeThrown))
-                {
-                    if (heldGrenade != null)
-                        target = model.InverseTransformPoint(heldGrenade.transform.position) - palmOff + new Vector3(0f, -0.02f, 0f);
-                }
-                handL.localPosition = Vector3.Lerp(handL.localPosition, target, 1f - Mathf.Exp(-30f * dt));
+                Vector3 off = new Vector3(-0.08f, -0.4f, -0.1f) * Ease(armAway);
+                for (int i = leftArm0; i < leftArm1; i++) rig.Bones[i].localPosition += off;
             }
+            if (grenadeArm != null && grenadeArm.gameObject.activeSelf && !grenadeAim && act != Act.Throw) grenadeArm.gameObject.SetActive(false);
         }
 
         void OnDisable()

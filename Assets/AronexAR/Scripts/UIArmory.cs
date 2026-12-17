@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -158,13 +159,9 @@ namespace Aronex
         void LoadPreview(WeaponDef w)
         {
             if (previewModel != null) Destroy(previewModel);
-            var prefab = Resources.Load<GameObject>("Guns/" + w.id);
-            if (prefab == null) return;
             previewPivot.rotation = Quaternion.identity;
-            previewModel = Instantiate(prefab, previewPivot, false);
-            foreach (var t in previewModel.GetComponentsInChildren<Transform>(true))
-                if (t.name == "HandL" || t.name == "HandR") t.gameObject.SetActive(false);
-            PlayerWeapon.ApplyMaterials(previewModel, previewSkin ?? Progression.EquippedFor(w.id));
+            previewModel = PlayerWeapon.MakeGun(w.id, previewPivot, previewSkin ?? Progression.EquippedFor(w.id));
+            if (previewModel == null) return;
             PlayerWeapon.SetLayer(previewModel, PreviewLayer);
             var rs = previewModel.GetComponentsInChildren<Renderer>();
             if (rs.Length == 0) return;
@@ -182,6 +179,7 @@ namespace Aronex
 
         void UpdateArmory(float dt)
         {
+            RenderWaiting();
             if (previewPivot == null) return;
             // A slow showroom turn that pauses side-on so the gun reads clearly.
             spin += dt;
@@ -209,7 +207,7 @@ namespace Aronex
             previewName.text = armoryTab == 2 ? skin.name.ToUpper() : w.name;
             previewRarity.color = r.color;
             previewRarityText.text = r.name;
-            previewKind.text = armoryTab == 2 ? "SKIN FOR " + w.name : w.kind + "   -   SKIN: " + skin.name.ToUpper();
+            previewKind.text = armoryTab == 2 ? "SKIN FOR " + w.name : w.kind + "   -   " + AmmoInfo.Name(w.ammo) + " AMMO   -   SKIN: " + skin.name.ToUpper();
 
             statPanel.gameObject.SetActive(armoryTab != 1);
             upgList.gameObject.SetActive(armoryTab == 1);
@@ -225,8 +223,8 @@ namespace Aronex
             float y = 0f;
             StatLine(statPanel, "DAMAGE", Mathf.RoundToInt(up.damage) + (up.pellets > 1 ? " x" + up.pellets : ""), up.damage * up.pellets / 150f, y, 480f, c); y -= 62f;
             StatLine(statPanel, "FIRE RATE", Mathf.RoundToInt(60f / up.interval) + " RPM", 1f / up.interval / 13f, y, 480f, c); y -= 62f;
-            StatLine(statPanel, "MAGAZINE", up.mag.ToString(), up.mag / 32f, y, 480f, c); y -= 62f;
-            StatLine(statPanel, "RELOAD", up.reload.ToString("0.0") + " S", 1f - up.reload / 4f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "MAGAZINE", up.mag.ToString(), up.mag / 60f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "RELOAD", up.reload.ToString("0.0") + " S", 1f - up.reload / 6f, y, 480f, c); y -= 62f;
             StatLine(statPanel, "RANGE", Mathf.RoundToInt(up.range) + " M", up.range / 60f, y, 480f, c);
         }
 
@@ -315,9 +313,26 @@ namespace Aronex
 
         const float CardW = 300f, CardH = 200f, CardGap = 18f;
 
+        readonly List<(RawImage img, WeaponDef gun, GunSkin skin)> waiting = new List<(RawImage, WeaponDef, GunSkin)>();
+
+        void RenderWaiting()
+        {
+            bool fresh = false;
+            while (waiting.Count > 0 && !fresh)
+            {
+                var (img, gun, skin) = waiting[0];
+                waiting.RemoveAt(0);
+                if (img == null) continue;
+                fresh = !thumbs.ContainsKey(gun.id + ":" + skin.id);
+                img.texture = GunThumb(gun, skin);
+                img.enabled = img.texture != null;
+            }
+        }
+
         void RefreshStrip()
         {
             for (int i = stripContent.childCount - 1; i >= 0; i--) Destroy(stripContent.GetChild(i).gameObject);
+            waiting.Clear();
             int n = 0;
             if (armoryTab == 2)
             {
@@ -328,7 +343,7 @@ namespace Aronex
                     var sk = s;
                     bool unlocked = Progression.IsUnlocked(s);
                     string corner = Progression.EquippedFor(gun.id) == s ? "EQUIPPED" : unlocked ? "" : s.price > 0 ? s.price.ToString() : "LV " + s.unlockLevel;
-                    StripCard(n++, s.name.ToUpper(), Rarity(s), GunThumb(gun, s), s == cur, !unlocked, corner, s.price > 0 && !unlocked,
+                    StripCard(n++, s.name.ToUpper(), Rarity(s), gun, s, s == cur, !unlocked, corner, s.price > 0 && !unlocked,
                         () => { previewSkin = sk; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); });
                 }
             }
@@ -339,14 +354,14 @@ namespace Aronex
                     var wd = w;
                     bool owned = Economy.Owns(w);
                     string corner = Economy.Equipped == w ? "EQUIPPED" : owned ? "" : w.price.ToString();
-                    StripCard(n++, w.name, Rarity(w), GunThumb(w, Progression.EquippedFor(w.id)), w == previewDef, !owned, corner, !owned,
+                    StripCard(n++, w.name, Rarity(w), w, Progression.EquippedFor(w.id), w == previewDef, !owned, corner, !owned,
                         () => { previewDef = wd; previewSkin = null; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); });
                 }
             }
             stripContent.sizeDelta = new Vector2(n * (CardW + CardGap), 0f);
         }
 
-        void StripCard(int i, string title, RarityInfo r, Texture thumb, bool selected, bool locked, string corner, bool cornerIsPrice, System.Action onPick)
+        void StripCard(int i, string title, RarityInfo r, WeaponDef gun, GunSkin skin, bool selected, bool locked, string corner, bool cornerIsPrice, System.Action onPick)
         {
             var c = Card(stripContent, "Card_" + title, r.color, locked ? 0.55f : 1f, true);
             Place(c.rectTransform, new Vector2(0f, 0.5f), new Vector2(i * (CardW + CardGap), 0f), new Vector2(CardW, CardH), new Vector2(0f, 0.5f));
@@ -358,10 +373,11 @@ namespace Aronex
             }
             var b = c.gameObject.AddComponent<Button>();
             b.onClick.AddListener(() => onPick());
-            if (thumb != null)
             {
-                var img = Raw(c.transform, "Thumb", thumb, locked ? new Color(0.75f, 0.75f, 0.8f, 0.9f) : Color.white);
+                var img = Raw(c.transform, "Thumb", null, locked ? new Color(0.75f, 0.75f, 0.8f, 0.9f) : Color.white);
                 Place(img.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(CardW - 20f, (CardW - 20f) / 2f), new Vector2(0.5f, 1f));
+                img.enabled = false;
+                waiting.Add((img, gun, skin));   // pictures are rendered one per frame so the screen opens at once
             }
             var band = Img(c.transform, "Band", new Color(0f, 0f, 0f, 0.55f));
             band.rectTransform.anchorMin = new Vector2(0f, 0f); band.rectTransform.anchorMax = new Vector2(1f, 0f);

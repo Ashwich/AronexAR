@@ -938,7 +938,7 @@ namespace Aronex
                 ammoText.text = gun.Reloading && !gun.Def.shellReload ? "RELOADING" : gun.OutOfAmmo ? "NO AMMO" : gun.Ammo + spare;
                 ammoText.color = gun.OutOfAmmo || (gun.Ammo <= Mathf.Max(1, gun.MagSize / 5) && !gun.Reloading) ? Palette.Red : Color.white;
             }
-            gunText.text = gun.Def.name;
+            gunText.text = gun.Def.name + "  <size=18><color=#" + ColorUtility.ToHtmlStringRGB(AmmoInfo.Colour(gun.Def.ammo)) + ">" + AmmoInfo.Name(gun.Def.ammo) + "</color></size>";
         }
     }
 

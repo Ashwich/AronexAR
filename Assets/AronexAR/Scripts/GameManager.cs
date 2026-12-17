@@ -24,6 +24,7 @@ namespace Aronex
         public readonly List<Enemy> Enemies = new List<Enemy>();
 
         float comboTimer;
+        bool bossReturning;
         int returning;            // enemies that lost the player and will come back
         float nextReturn, nextCrate, crateRequestAt = -1f;
 
@@ -32,6 +33,7 @@ namespace Aronex
         {
             Enemies.Remove(e);
             if (State != GameState.Playing) return;
+            if (e is Zombie z && z.Kind == ZombieKind.Boss) bossReturning = true;
             returning++;
             nextReturn = Time.time + Random.Range(6f, 10f);
             UIManager.I.Toast(e is Drone ? "A DRONE LOST YOU  -  it will be back" : "A ZOMBIE LOST YOUR TRAIL  -  it will be back");
@@ -56,7 +58,7 @@ namespace Aronex
             }
             // Supply crates: one every ~40 s, sooner when nearly out of ammo.
             var pw = PlayerWeapon.I;
-            bool low = pw.TotalAmmo < pw.Def.mag;
+            bool low = pw.LowAmmo;
             bool crateExists = false;
             foreach (var a in FindObjectsByType<AmmoBox>()) if (a.Crate) { crateExists = true; break; }
             if (low && !crateExists && crateRequestAt < 0f) crateRequestAt = Time.time + 4f;
@@ -114,6 +116,7 @@ namespace Aronex
             returning = 0; crateRequestAt = -1f; noRoomSince = -1f; nextRoomHint = 0f;
             PlayerWeapon.I.SetLoadout(Economy.Equipped);
             State = GameState.Scanning;
+            if (mode == GameMode.ZombieSurvival) Zombie.Preload();
             UIManager.I.ShowScanning();
             ARRig.I.BeginFloorScan(OnFloorFound);
         }
@@ -140,7 +143,7 @@ namespace Aronex
                 Wave++;
                 bool zombies = Mode == GameMode.ZombieSurvival;
                 UIManager.I.Banner(zombies ? "WAVE " + Wave : "WAVE " + Wave + " / " + DroneWaves,
-                                   zombies ? "THE DEAD ARE RISING" : "HOSTILE DRONES INBOUND");
+                                   !zombies ? "HOSTILE DRONES INBOUND" : BossWave ? "GORETHAX IS COMING" : "THE DEAD ARE RISING");
                 Sfx.Play("wave", 0.8f);
                 yield return new WaitForSeconds(2.2f);
                 yield return StartCoroutine(SpawnWave());
@@ -167,6 +170,9 @@ namespace Aronex
                 yield return new WaitForSeconds(2.5f);
             }
         }
+
+        /// <summary>Every fifth zombie wave ends with the boss.</summary>
+        bool BossWave => Mode == GameMode.ZombieSurvival && Wave % 5 == 0;
 
         IEnumerator SpawnWave()
         {
@@ -212,9 +218,11 @@ namespace Aronex
 
         bool SpawnZombie(int index)
         {
-            if (!SpawnPoint(2.6f, 6f, out var p)) return false;
+            if (!SpawnPoint(2.6f, 6f, out var p)) return false;   // index: place in the wave
             var kind = ZombieKind.Walker;
-            if (Wave >= 3 && index % 5 == 4) kind = ZombieKind.Brute;
+            if (bossReturning) { kind = ZombieKind.Boss; bossReturning = false; }
+            else if (BossWave && index == 2 + Wave * 2) kind = ZombieKind.Boss;   // last one of the wave
+            else if (Wave >= 3 && index % 5 == 4) kind = ZombieKind.Brute;
             else if (Wave >= 2 && Random.value < 0.3f) kind = ZombieKind.Runner;
             Zombie.Spawn(p, kind, Wave);
             return true;
@@ -294,10 +302,12 @@ namespace Aronex
         {
             foreach (var e in Enemies.ToArray()) if (e != null) Destroy(e.gameObject);
             Enemies.Clear();
+            foreach (var z in FindObjectsByType<Zombie>()) Destroy(z.gameObject);   // bodies still on the floor
             foreach (var p in FindObjectsByType<Projectile>()) Destroy(p.gameObject);
             foreach (var c in FindObjectsByType<Coin>()) Destroy(c.gameObject);
             foreach (var a in FindObjectsByType<AmmoBox>()) Destroy(a.gameObject);
             returning = 0;
+            bossReturning = false;
             foreach (var g in FindObjectsByType<Grenade>()) Destroy(g.gameObject);
             Grenade.HideArc();
             if (PlayerWeapon.I != null) PlayerWeapon.I.CancelGrenade();

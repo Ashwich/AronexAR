@@ -129,6 +129,7 @@ namespace Aronex
                 if (r == null) continue;
                 r.GetPropertyBlock(mpb);
                 mpb.SetColor("_Color", Color.Lerp(baseColors[i], Color.white, flash));
+                mpb.SetFloat("_Flash", flash);
                 r.SetPropertyBlock(mpb);
             }
         }

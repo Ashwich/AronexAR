@@ -110,6 +110,11 @@ namespace Aronex
             Gun("gun_rifle", 0.55f, 1f, 110f, 0.7f, 8f, 0.5f);
             Gun("gun_shotgun", 0.85f, 1f, 70f, 1f, 5f, 0.4f);
             Gun("gun_sniper", 1.2f, 1f, 60f, 1f, 3.2f, 0.45f);
+            Gun("gun_n9", 0.38f, 0.95f, 165f, 0.45f, 11f, 0.65f);
+            Gun("gun_m4", 0.5f, 1f, 125f, 0.6f, 9f, 0.6f);
+            Gun("gun_heavy", 0.7f, 1f, 85f, 0.95f, 6f, 0.45f);
+            Gun("gun_lmg", 0.5f, 0.9f, 95f, 0.85f, 8.5f, 0.42f);
+            Gun("gun_magnum", 0.75f, 1f, 80f, 1f, 5.5f, 0.5f);
             Mech("click", 0.08f, new[] { 0f }, 3200f, 90f, 0.6f);
             Mech("magout", 0.25f, new[] { 0f, 0.05f }, 1400f, 40f, 0.5f);
             Mech("magin", 0.22f, new[] { 0f, 0.035f }, 1800f, 45f, 0.8f);

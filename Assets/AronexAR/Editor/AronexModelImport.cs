@@ -8,7 +8,7 @@ namespace AronexEditor
     {
         void OnPreprocessModel()
         {
-            if (!assetPath.Contains("/Resources/Guns/") && !assetPath.Contains("/Resources/Zombies/")) return;
+            if (!assetPath.Contains("/Resources/Guns/")) return;
             var mi = (ModelImporter)assetImporter;
             mi.bakeAxisConversion = true;
             mi.useFileScale = true;
@@ -30,11 +30,20 @@ namespace AronexEditor
         {
             if (!assetPath.Contains("/Resources/GunTex/")) return;
             var ti = (TextureImporter)assetImporter;
-            ti.sRGBTexture = !assetPath.EndsWith("_m.png");
+            bool mask = assetPath.EndsWith("_m.png"), normal = assetPath.EndsWith("_n.png");
+            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            ti.sRGBTexture = !mask && !normal;
             ti.alphaIsTransparency = false;
-            ti.maxTextureSize = 1024;
+            ti.maxTextureSize = mask || normal ? 1024 : 2048;
             ti.mipmapEnabled = true;
             ti.anisoLevel = 4;
+            // Phones: ASTC. Colour and normals get the sharper 5x5 blocks, the number maps 6x6.
+            foreach (var platform in new[] { "Android", "iPhone" })
+                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = platform, overridden = true, maxTextureSize = ti.maxTextureSize,
+                    format = mask ? TextureImporterFormat.ASTC_6x6 : TextureImporterFormat.ASTC_5x5, compressionQuality = 50
+                });
         }
 
         /// <summary>Restores nested parts the Blender script exported flat as "Name@Parent".</summary>
@@ -69,7 +78,7 @@ namespace AronexEditor
         [MenuItem("Aronex/Debug/Probe Gun Models")]
         public static void Probe()
         {
-            foreach (var id in new[] { "ar7", "p9", "props" })
+            foreach (var id in new[] { "props" })
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AronexAR/Resources/Guns/" + id + ".fbx");
                 if (prefab == null) { Debug.Log("[Probe] missing " + id); continue; }

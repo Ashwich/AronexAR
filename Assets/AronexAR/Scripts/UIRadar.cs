@@ -193,7 +193,7 @@ namespace Aronex
                     if (lost > 0 && tracking > 0) s += "  <color=#AAAAAA>" + lost + " lost</color>";
                 }
                 var pw = PlayerWeapon.I;
-                if (pw != null && pw.TotalAmmo < pw.Def.mag * 2) s += "\n<color=#FFCC33>LOW AMMO - find a crate</color>";
+                if (pw != null && pw.LowAmmo) s += "\n<color=#FFCC33>LOW AMMO - find a crate</color>";
                 radarText.text = s;
             }
             else radarText.text = "";

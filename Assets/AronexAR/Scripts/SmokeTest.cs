@@ -142,13 +142,15 @@ namespace Aronex
             UIManager.I.SkipIntro();
             yield return Wait(1f);
             Step("menu");
-            Economy.AddCoins(600);
+            Economy.AddCoins(6000);
             UIManager.I.RefreshMenu();
             Shot("01_menu");
 
             Step("armory");
+            float t00 = Time.realtimeSinceStartup;
             UIManager.I.ShowArmory();
-            yield return Wait(1.5f);
+            log.AppendLine("[speed] armory opened in " + (Time.realtimeSinceStartup - t00).ToString("0.00") + " s");
+            yield return Wait(2.5f);
             Shot("02_armory");
             UIManager.I.ArmoryTab(1);
             yield return Wait(0.6f);
@@ -164,6 +166,9 @@ namespace Aronex
             UIManager.I.ShowSettings();
             yield return Wait(0.4f);
             Shot("02e_settings");
+            UIManager.I.OpenCredits();
+            yield return Wait(0.3f);
+            Shot("02f_credits");
 
             Step("controls editor");
             UIManager.I.ShowEditor();
@@ -182,7 +187,7 @@ namespace Aronex
             Shot("05_p9_fire");
             pw.ReleaseFire();
 
-            foreach (var id in new[] { "ar7", "vx9", "b12", "ls", "kr", "ch" })
+            foreach (var id in new[] { "m4", "scar", "m248", "de", "n9", "ar7", "vx9", "b12", "ls", "kr", "ch" })
             {
                 Step("gun " + id);
                 var def = Weapons.Get(id);
@@ -201,10 +206,35 @@ namespace Aronex
                 pw.ReleaseFire();
                 pw.SetAim(false);
                 yield return Wait(1.4f);
-                pw.StartReload();
-                yield return Wait(def.shellReload ? 0.5f : def.reload * 0.35f);
-                Shot("09_" + id + "_reload");
-                yield return Wait(def.shellReload ? 3.5f : def.reload);
+                // Half-full reload is quick; the empty one is photographed all the way through.
+                Time.timeScale = 1f;
+                while (pw.Ammo > 0) { pw.PressFire(); yield return null; pw.ReleaseFire(); if (pw.Reloading) break; }
+                pw.ReleaseFire();
+                float len = def.shellReload ? 2.2f : def.reload * 1.35f, from = Time.time;
+                while (!pw.Reloading && Time.time < from + 3f) yield return null;
+                if (!pw.Reloading) { errors++; log.AppendLine("[gun] ERROR " + id + " did not reload by itself when empty"); }
+                from = Time.time;
+                int full0 = pw.Ammo;
+                for (int s = 0; s < 5; s++)
+                {
+                    while (Time.time < from + len * (0.12f + s * 0.19f)) yield return null;
+                    Shot("09_" + id + "_reload" + s);
+                }
+                from = Time.time;
+                while (pw.Reloading && Time.time < from + 12f) yield return null;
+                if (pw.Ammo != pw.Def.mag) { errors++; log.AppendLine("[gun] ERROR " + id + " ammo after reload " + pw.Ammo + "/" + pw.Def.mag); }
+                log.AppendLine("[gun] " + id + " mag " + pw.Ammo + " spare " + pw.Reserve + " ammo " + pw.Def.ammo);
+                // Holding the button: automatic guns keep firing, the others fire once.
+                yield return Wait(1.2f);
+                int b0 = pw.Ammo;
+                pw.PressFire();
+                yield return Wait(0.7f);
+                pw.ReleaseFire();
+                int fired = b0 - pw.Ammo;
+                bool auto = def.mode == FireMode.Auto;
+                log.AppendLine("[gun] " + id + " held 0.7 s: " + fired + " shots");
+                if (auto ? fired < 2 : fired != 1) { errors++; log.AppendLine("[gun] ERROR " + id + " wrong fire mode"); }
+                yield return Wait(0.6f);
             }
 
             Step("spawn places");
@@ -279,6 +309,46 @@ namespace Aronex
             yield return Wait(1.6f);
             Shot("14c_zombies_group");
 
+            Step("boss, attack and death");
+            KillAll();
+            yield return Wait(0.45f);
+            Shot("14c2_zombies_falling");
+            yield return Wait(1.0f);
+            Shot("14c3_zombies_down");
+            yield return Wait(3f);
+            if (Object.FindObjectsByType<Zombie>().Length > GameManager.I.Enemies.Count) { errors++; log.AppendLine("[zombie] ERROR bodies were not removed"); }
+            KillAll();
+            var boss = Zombie.Spawn(new Vector3(camT.position.x, fy, camT.position.z) + fwd * 3.4f, ZombieKind.Boss, 5);
+            yield return Wait(1.1f);
+            Shot("14c4_boss_rising");
+            yield return Wait(1.6f);
+            Shot("14c5_boss_walking");
+            {
+                float hp = PlayerHealth.I.HP, until2 = Time.realtimeSinceStartup + 7f;
+                int n = 0;
+                while (boss != null && Time.realtimeSinceStartup < until2)
+                {
+                    if (boss.Distance < 1.6f && n < 3) { Shot("14c6_boss_attack" + n++); yield return Wait(0.3f); }
+                    yield return null;
+                }
+            }
+            if (boss != null && !boss.Dead) boss.TakeDamage(99999f, boss.transform.position + Vector3.up, true);
+            yield return Wait(1.8f);
+            Shot("14c7_boss_down");
+            {
+                // Frame cost with a full wave on screen (editor, software or weak GPU: only good for comparing).
+                for (int i = 0; i < 9; i++) Zombie.Spawn(new Vector3(camT.position.x, fy, camT.position.z) + fwd * (2.5f + i % 3) + right * (i / 3 - 1) * 1.2f, (ZombieKind)(i % 3), 1);
+                yield return Wait(2f);
+                Shot("14c8_nine_zombies");
+                int f0 = Time.frameCount; float tt = Time.realtimeSinceStartup;
+                yield return Wait(2f);
+                log.AppendLine("[speed] nine zombies: " + ((Time.frameCount - f0) / (Time.realtimeSinceStartup - tt)).ToString("0") + " fps in the editor");
+                KillAll();
+                yield return Wait(1f);
+            }
+            Zombie.Spawn(new Vector3(camT.position.x, fy, camT.position.z) + fwd * 2f, ZombieKind.Walker, 1);
+            yield return Wait(1.7f);
+
             Step("run away (distance awareness)");
             float t0 = Time.realtimeSinceStartup;
             int lastSec = -1;
@@ -316,11 +386,11 @@ namespace Aronex
             KillAll();
             log.AppendLine("[ammo] start " + pw.Def.id + " mag=" + pw.Ammo + " reserve=" + pw.Reserve + " total=" + pw.TotalAmmo);
             pw.StartReload();
-            yield return Wait(pw.Def.reload + 0.6f);
+            yield return Wait(pw.Def.reload * 1.4f + 0.6f);
             int before = pw.Reserve;
             for (int i = 0; i < 6; i++) { pw.PressFire(); yield return Wait(0.05f); pw.ReleaseFire(); yield return Wait(Mathf.Max(0.12f, pw.Def.interval + 0.05f)); }
             pw.StartReload();
-            yield return Wait(pw.Def.shellReload ? 4f : pw.Def.reload + 0.6f);
+            yield return Wait(pw.Def.shellReload ? 5f : pw.Def.reload * 1.4f + 0.6f);
             log.AppendLine("[ammo] after 6 shots + reload: mag=" + pw.Ammo + " reserve=" + pw.Reserve + " (was " + before + ")");
             if (pw.Reserve >= before) { errors++; log.AppendLine("[ammo] ERROR reserve did not go down"); }
             GameManager.I.RequestAmmoCrate();
