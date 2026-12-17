@@ -123,6 +123,11 @@ namespace Aronex
             // Stay on the player's side of any wall (in the open, where it can see and be seen).
             if (World.Blocked(p, target, out var wallHit))
                 target = wallHit.point - (target - p).normalized * 0.6f;
+            // Over floor the phone has seen; anything else may be behind a wall AR has not recognised.
+            float fy = GameManager.I.FloorY;
+            if (!ARRig.I.Desktop && World.HasFloorMap(fy))
+                for (int i = 0; i < 5 && !World.OnSeenFloor(target, fy); i++)
+                    target = new Vector3(Mathf.Lerp(target.x, p.x, 0.22f), target.y, Mathf.Lerp(target.z, p.z, 0.22f));
             retargetT = Random.Range(1.8f, 3.5f);
         }
 

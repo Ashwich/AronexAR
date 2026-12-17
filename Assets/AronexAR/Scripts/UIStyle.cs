@@ -146,7 +146,9 @@ namespace Aronex
         /// <summary>Coin icon + amount pill.</summary>
         Text CoinPill(Transform parent, Vector2 anchor, Vector2 pos)
         {
-            var bg = Img(parent, "CoinPill", new Color(0f, 0f, 0f, 0.45f));
+            var bg = Img(parent, "CoinPill", new Color(0f, 0f, 0f, 0.45f), true);
+            bg.gameObject.AddComponent<Button>().onClick.AddListener(ShowShop);
+            bg.gameObject.AddComponent<UIPressScale>();
             Place(bg.rectTransform, anchor, pos, new Vector2(220f, 64f), new Vector2(1f, 0.5f));
             Glow(bg, Palette.Gold, 1.5f);
             var ic = Img(bg.transform, "Coin", Palette.Gold);
@@ -156,7 +158,12 @@ namespace Aronex
             inner.sprite = circle;
             Place(inner.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(20f, 20f));
             var t = Txt(bg.transform, "0", 34, Palette.Gold, TextAnchor.MiddleRight);
-            Place(t.rectTransform, new Vector2(1f, 0.5f), new Vector2(-18f, 0f), new Vector2(150f, 56f), new Vector2(1f, 0.5f));
+            Place(t.rectTransform, new Vector2(1f, 0.5f), new Vector2(-66f, 0f), new Vector2(98f, 56f), new Vector2(1f, 0.5f));
+            t.resizeTextForBestFit = true; t.resizeTextMaxSize = 34; t.resizeTextMinSize = 14;
+            var plus = Img(bg.transform, "Plus", Palette.Lime);
+            Place(plus.rectTransform, new Vector2(1f, 0.5f), new Vector2(-32f, 0f), new Vector2(46f, 46f));
+            var pt = Txt(plus.transform, "+", 38, Color.black);
+            Stretch(pt.rectTransform);
             return t;
         }
 

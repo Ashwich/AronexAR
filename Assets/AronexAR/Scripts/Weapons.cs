@@ -67,6 +67,14 @@ namespace Aronex
             PlayerPrefs.Save();
         }
 
+        /// <summary>Coins from the shop (not counted as earned).</summary>
+        public static void GrantCoins(int n)
+        {
+            if (n <= 0) return;
+            PlayerPrefs.SetInt(KCoins, Coins + n);
+            PlayerPrefs.Save();
+        }
+
         public static bool Spend(int n)
         {
             if (n <= 0 || Coins < n) return false;

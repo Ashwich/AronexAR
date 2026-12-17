@@ -26,6 +26,8 @@ namespace Aronex
 
         readonly Dictionary<TrackableId, BoxCollider> cols = new Dictionary<TrackableId, BoxCollider>();
         ARPlaneManager planes;
+        ARRaycastManager rays;
+        static readonly List<ARRaycastHit> rayHits = new List<ARRaycastHit>();
         float refreshT;
         bool desktopWalls;
 
@@ -38,6 +40,7 @@ namespace Aronex
         {
             I = this;
             planes = FindAnyObjectByType<ARPlaneManager>();
+            rays = FindAnyObjectByType<ARRaycastManager>();
             // Walls as well as floors: this is what makes the room solid.
             if (planes != null) planes.requestedDetectionMode = PlaneDetectionMode.Horizontal | PlaneDetectionMode.Vertical;
         }
@@ -116,6 +119,99 @@ namespace Aronex
                 i++;
             }
         }
+
+        // ---------------- floor the camera has really seen ----------------
+
+        /// <summary>
+        /// True if the phone has scanned real floor at this spot. This is the strongest "not behind a wall" test there
+        /// is: the camera cannot see floor through a wall, even a plain one that AR never recognises as a wall.
+        /// </summary>
+        public static bool OnSeenFloor(Vector3 p, float floorY)
+        {
+            if (I == null || I.planes == null) return false;
+            foreach (var pl in I.planes.trackables)
+            {
+                if (!IsFloor(pl, floorY)) continue;
+                Vector3 l = pl.transform.InverseTransformPoint(p);
+                if (Inside(pl.boundary, new Vector2(l.x, l.z))) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Enough floor has been scanned to place enemies on it.</summary>
+        public static bool HasFloorMap(float floorY)
+        {
+            if (I == null || I.planes == null) return false;
+            float area = 0f;
+            foreach (var pl in I.planes.trackables) if (IsFloor(pl, floorY)) area += pl.size.x * pl.size.y;
+            return area > 1.5f;
+        }
+
+        static bool IsFloor(ARPlane p, float floorY) =>
+            p.subsumedBy == null && p.trackingState != TrackingState.None && p.alignment == PlaneAlignment.HorizontalUp
+            && Mathf.Abs(p.center.y - floorY) < 0.2f;
+
+        static bool Inside(Unity.Collections.NativeArray<Vector2> poly, Vector2 q)
+        {
+            if (!poly.IsCreated) return false;
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                if ((poly[i].y > q.y) != (poly[j].y > q.y) &&
+                    q.x < (poly[j].x - poly[i].x) * (q.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) inside = !inside;
+            return inside;
+        }
+
+        /// <summary>Asks AR whether something real (even an undetected wall) is in front of a point that is on screen.</summary>
+        static bool RealThingInFront(Camera cam, Vector3 p)
+        {
+            if (I == null || I.rays == null) return false;
+            Vector3 s = cam.WorldToScreenPoint(p);
+            if (s.z <= 0f || s.x < 0f || s.y < 0f || s.x > Screen.width || s.y > Screen.height) return false;
+            rayHits.Clear();
+            if (!I.rays.Raycast(new Vector2(s.x, s.y), rayHits, TrackableType.PlaneEstimated | TrackableType.FeaturePoint | TrackableType.Depth)) return false;
+            float dist = Vector3.Distance(cam.transform.position, p);
+            foreach (var h in rayHits) if (Vector3.Distance(cam.transform.position, h.pose.position) < dist - 0.45f) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// A place for an enemy to appear: inside the camera view (plus a small margin left and right), on floor the
+        /// camera has seen, with nothing real in between and not on top of another enemy. Returns false when there is
+        /// no such place right now (the caller waits; the player is probably facing a wall).
+        /// </summary>
+        public static bool TrySpawnPoint(Camera cam, float minDist, float maxDist, float floorY, out Vector3 point)
+        {
+            Vector3 eye = cam.transform.position;
+            Vector3 fwd = cam.transform.forward; fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.01f) fwd = cam.transform.up;   // phone pointing straight down
+            fwd.y = 0f; fwd.Normalize();
+            float arc = HalfView(cam) + 8f;
+            bool ar = ARRig.I != null && !ARRig.I.Desktop;
+            for (int i = 0; i < 60; i++)
+            {
+                // First the wanted distance, then closer in: small rooms are fine.
+                float dist = i < 36 ? Random.Range(minDist, maxDist) : Random.Range(1.7f, minDist);
+                Vector3 d = Quaternion.Euler(0f, Random.Range(-arc, arc), 0f) * fwd;
+                Vector3 p = new Vector3(eye.x, floorY, eye.z) + d * dist;
+                if (ar && !OnSeenFloor(p, floorY)) continue;
+                Vector3 chest = p + Vector3.up * 1f;
+                if (Blocked(eye, chest) || Physics.CheckSphere(p + Vector3.up * 0.5f, 0.3f, WallMask, QueryTriggerInteraction.Ignore)) continue;
+                if (ar && RealThingInFront(cam, chest)) continue;
+                bool crowded = false;
+                foreach (var e in GameManager.I.Enemies)
+                    if (e != null && (Flat(e.transform.position) - Flat(p)).sqrMagnitude < 0.6f) { crowded = true; break; }
+                if (crowded) continue;
+                point = p;
+                return true;
+            }
+            point = Vector3.zero;
+            return false;
+        }
+
+        static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
+
+        /// <summary>Half of the camera's horizontal view angle, in degrees (AR cameras set their own projection).</summary>
+        static float HalfView(Camera cam) => Mathf.Clamp(Mathf.Atan(1f / Mathf.Max(0.1f, cam.projectionMatrix.m00)) * Mathf.Rad2Deg, 12f, 50f);
 
         // ---------------- queries ----------------
 

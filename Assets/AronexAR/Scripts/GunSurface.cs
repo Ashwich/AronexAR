@@ -176,7 +176,7 @@ namespace Aronex
             return Store(key, px, false);
         }
 
-        static Texture2D Normal(Kind k)
+        public static Texture2D Normal(Kind k)
         {
             string key = "n" + k;
             if (cache.TryGetValue(key, out var t) && t != null) return t;
@@ -190,8 +190,8 @@ namespace Aronex
                     float dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
                     var n = new Vector3(-dx * strength, -dy * strength, 1f).normalized;
                     byte nx = (byte)((n.x * 0.5f + 0.5f) * 255f), ny = (byte)((n.y * 0.5f + 0.5f) * 255f), nz = (byte)((n.z * 0.5f + 0.5f) * 255f);
-                    // RGB for mobile (no DXT5nm) and x in alpha for desktop (DXT5nm reads A,G).
-                    px[y * N + x] = new Color32(nx, ny, nz, nx);
+                    // Alpha must be 1: on desktop Unity reads the x axis as red * alpha.
+                    px[y * N + x] = new Color32(nx, ny, nz, 255);
                 }
             return Store(key, px, true);
         }

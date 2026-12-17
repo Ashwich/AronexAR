@@ -185,23 +185,27 @@ namespace Aronex
 
         static Material GameMat(string n, GunSkin s, string gid)
         {
+            if (n == "Metal" || n == "Polymer" || n == "Accent" || n == "Brass")
+            {
+                var painted = PaintMat(gid, n, s);
+                if (painted != null) return painted;
+            }
             switch (n)
             {
                 // Textured: machined steel, stippled polymer, worn paint (see GunSurface).
                 case "Metal": return GunSurface.Get(GunSurface.Kind.Steel, new Color(0.24f, 0.245f, 0.255f), 0.85f, 0.6f);
                 case "Polymer":
                     if (s.pattern != SkinPattern.Solid) return PatternMat(s, true);
-                    return GunSurface.Get(GunSurface.Kind.Polymer, s.id == "standard" ? Factory(gid).polymer : new Color(0.1f, 0.102f, 0.11f), 0.02f, 0.3f);
-                // Default skin = the gun's real-world factory colours; other skins recolour the receiver / slide.
+                    return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.1f, 0.102f, 0.11f), 0.02f, 0.3f);
                 case "Accent":
-                    if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, Factory(gid).accent, 0.35f, 0.5f);
+                    if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.14f, 0.142f, 0.15f), 0.35f, 0.5f);
                     return s.pattern != SkinPattern.Solid ? PatternMat(s, false) : GunSurface.Get(GunSurface.Kind.Finish, s.body, 0.3f, 0.48f);
                 // Tactical gloves: textured fabric, darker hard knuckle guard and wrist strap.
                 case "Glove": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.2f, 0.19f, 0.17f), 0f, 0.15f);
                 case "GlovePad": return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.07f, 0.07f, 0.075f), 0.05f, 0.35f);
                 // Imported models (GLB): their own painted texture from Resources/GunTex.
                 case "Tex": return TexMat(gid);
-                case "Sleeve": return Mats.Lit(new Color(0.27f, 0.29f, 0.22f), 0f, 0.1f);
+                case "Sleeve": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.27f, 0.29f, 0.22f), 0f, 0.1f);
                 case "Glass": return Mats.Alpha(new Color(0.35f, 0.75f, 0.9f, 0.28f));
                 case "Emit": return Mats.Glow(new Color(1f, 0.1f, 0.08f), 4f);
                 case "Brass": return Mats.Lit(new Color(0.85f, 0.65f, 0.3f), 0.9f, 0.65f);
@@ -216,18 +220,41 @@ namespace Aronex
             }
         }
 
-        /// <summary>Real factory finishes, so each gun looks like a different real gun out of the box.</summary>
-        static (Color accent, Color polymer) Factory(string gid)
+        static readonly Dictionary<string, Texture2D> patternTex = new Dictionary<string, Texture2D>();
+
+        /// <summary>
+        /// A gun painted by Tools/blender/paint.py (null if this model has no painting). Metal parts always keep the
+        /// painting; skins cover the body and grip, with the painting's contact shadows and worn edges showing through.
+        /// </summary>
+        static Material PaintMat(string gid, string slot, GunSkin s)
         {
-            switch (gid)
+            bool skinned = s.id != "standard" && (slot == "Polymer" || slot == "Accent");
+            string key = "paint_" + gid + "_" + slot + (skinned ? "_" + s.id : "");
+            if (patternMats.TryGetValue(key, out var m) && m != null) return m;
+            var mask = Resources.Load<Texture2D>("GunTex/" + gid + "_m");
+            var shader = Resources.Load<Material>("AronexMaterials/PaintedGun");
+            if (mask == null || shader == null) return null;
+            m = new Material(shader) { name = key };
+            m.SetTexture("_MainTex", Resources.Load<Texture2D>("GunTex/" + gid));
+            m.SetTexture("_MaskTex", mask);
+            var kind = slot == "Polymer" ? GunSurface.Kind.Polymer : slot == "Accent" ? GunSurface.Kind.Finish : GunSurface.Kind.Steel;
+            m.SetTexture("_BumpMap", GunSurface.Normal(kind));
+            if (skinned)
             {
-                case "p9":  return (new Color(0.09f, 0.09f, 0.095f), new Color(0.42f, 0.34f, 0.23f));   // black slide, tan (FDE) frame
-                case "vx9": return (new Color(0.30f, 0.31f, 0.33f), new Color(0.075f, 0.077f, 0.08f));  // tungsten grey, black polymer
-                case "ar7": return (new Color(0.45f, 0.37f, 0.25f), new Color(0.07f, 0.072f, 0.075f));  // FDE receiver, black furniture
-                case "b12": return (new Color(0.08f, 0.08f, 0.085f), new Color(0.27f, 0.29f, 0.19f));   // black steel, olive stock
-                case "ls":  return (new Color(0.25f, 0.27f, 0.20f), new Color(0.11f, 0.11f, 0.105f));   // OD green, charcoal
-                default:    return (new Color(0.14f, 0.142f, 0.15f), new Color(0.1f, 0.102f, 0.11f));
+                bool solid = s.pattern == SkinPattern.Solid, carbon = s.pattern == SkinPattern.Carbon, metal = s.id == "gold";
+                m.SetFloat("_Skin", 1f);
+                if (!solid)
+                {
+                    if (!patternTex.TryGetValue(s.id, out var pt) || pt == null) patternTex[s.id] = pt = PatternTex(s);
+                    m.SetTexture("_SkinTex", pt);
+                    m.SetColor("_Color", slot == "Polymer" ? new Color(0.72f, 0.72f, 0.72f) : Color.white);
+                }
+                else m.SetColor("_Color", slot == "Polymer" ? new Color(0.1f, 0.102f, 0.11f) : s.body);
+                m.SetFloat("_SkinMetal", slot == "Polymer" ? 0.05f : metal ? 0.9f : 0.3f);
+                m.SetFloat("_SkinSmooth", metal && slot == "Accent" ? 0.75f : carbon ? 0.62f : slot == "Polymer" ? 0.32f : 0.5f);
             }
+            patternMats[key] = m;
+            return m;
         }
 
         static Material TexMat(string gid)

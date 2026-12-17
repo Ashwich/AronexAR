@@ -50,9 +50,9 @@ namespace Aronex
             // Returning enemies come back near the player.
             if (returning > 0 && Time.time >= nextReturn && Mode != GameMode.Multiplayer)
             {
-                returning--;
-                nextReturn = Time.time + Random.Range(2f, 4f);
-                if (Mode == GameMode.ZombieSurvival) SpawnZombie(Random.Range(0, 5)); else SpawnDrone();
+                bool back = Mode == GameMode.ZombieSurvival ? SpawnZombie(Random.Range(0, 5)) : SpawnDrone();
+                if (back) returning--;
+                nextReturn = Time.time + (back ? Random.Range(2f, 4f) : 0.4f);
             }
             // Supply crates: one every ~40 s, sooner when nearly out of ammo.
             var pw = PlayerWeapon.I;
@@ -72,6 +72,19 @@ namespace Aronex
         Vector3 CratePoint(bool urgent)
         {
             var cam = ARRig.I.Cam.transform;
+            if (!ARRig.I.Desktop && World.HasFloorMap(FloorY))
+            {
+                // On floor the phone has scanned, so it is never in the next room or inside a wall.
+                for (int i = 0; i < 60; i++)
+                {
+                    float dist = i < 30 ? Random.Range(3f, urgent ? 6f : 9f) : Random.Range(1.2f, 3f);
+                    var p = cam.position + Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward * dist;
+                    p.y = FloorY;
+                    if (World.OnSeenFloor(p, FloorY) && !World.Blocked(cam.position, p + Vector3.up * 0.5f)) return p;
+                }
+                var near = cam.forward; near.y = 0f;
+                return World.OpenPoint(cam.position, near, 1.2f, 2f, FloorY, 20f);
+            }
             Vector3 dir = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward;
             return urgent ? World.OpenPoint(cam.position, dir, 3f, 6f, FloorY, 180f)
                           : World.OpenPoint(cam.position, dir, 4f, 9f, FloorY, 180f);
@@ -98,7 +111,7 @@ namespace Aronex
             ClearWorld();
             Mode = mode;
             Wave = 0; Score = 0; Kills = 0; Combo = 0; RunXP = 0; RunCoins = 0;
-            returning = 0; crateRequestAt = -1f;
+            returning = 0; crateRequestAt = -1f; noRoomSince = -1f; nextRoomHint = 0f;
             PlayerWeapon.I.SetLoadout(Economy.Equipped);
             State = GameState.Scanning;
             UIManager.I.ShowScanning();
@@ -165,35 +178,54 @@ namespace Aronex
             {
                 while (State == GameState.Playing && Enemies.Count >= maxAlive) yield return null;
                 if (State != GameState.Playing) yield break;
-                if (z) SpawnZombie(i); else SpawnDrone();
+                while (State == GameState.Playing && !(z ? SpawnZombie(i) : SpawnDrone())) yield return new WaitForSeconds(0.3f);
                 yield return new WaitForSeconds(interval);
             }
         }
 
-        /// <summary>A point on the floor in front of the player (within +/- arc degrees).</summary>
-        Vector3 SpawnPoint(float minDist, float maxDist, float arc)
+        float noRoomSince = -1f;
+
+        /// <summary>Somewhere the player can see right now. False = nowhere at the moment (facing a wall): try again soon.</summary>
+        bool SpawnPoint(float minDist, float maxDist, out Vector3 p)
         {
-            // Somewhere in front of the player that they can actually see: never behind a real wall or in furniture.
-            var cam = ARRig.I.Cam.transform;
-            Vector3 fwd = cam.forward; fwd.y = 0f;
-            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-            fwd = Quaternion.Euler(0f, Random.Range(-arc, arc), 0f) * fwd.normalized;
-            return World.OpenPoint(cam.position, fwd, minDist, maxDist, FloorY, arc);
+            var cam = ARRig.I.Cam;
+            if (World.TrySpawnPoint(cam, minDist, maxDist, FloorY, out p)) { noRoomSince = -1f; return true; }
+            if (noRoomSince < 0f) noRoomSince = Time.time;
+            float waited = Time.time - noRoomSince;
+            if (waited > 2.5f && Time.time >= nextRoomHint)
+            {
+                nextRoomHint = Time.time + 8f;
+                UIManager.I.Toast("POINT YOUR PHONE AT OPEN FLOOR");
+            }
+            // Floor was never scanned (the SKIP button): after a while use a spot close in front, inside the view.
+            if (waited > 6f && !World.HasFloorMap(FloorY))
+            {
+                var f = cam.transform.forward; f.y = 0f;
+                p = World.OpenPoint(cam.transform.position, f, 1.8f, 2.6f, FloorY, 15f);
+                noRoomSince = -1f;
+                return true;
+            }
+            return false;
         }
 
-        void SpawnZombie(int index)
+        float nextRoomHint;
+
+        bool SpawnZombie(int index)
         {
+            if (!SpawnPoint(2.6f, 6f, out var p)) return false;
             var kind = ZombieKind.Walker;
             if (Wave >= 3 && index % 5 == 4) kind = ZombieKind.Brute;
             else if (Wave >= 2 && Random.value < 0.3f) kind = ZombieKind.Runner;
-            Zombie.Spawn(SpawnPoint(3.5f, 6f, 70f), kind, Wave);
+            Zombie.Spawn(p, kind, Wave);
+            return true;
         }
 
-        void SpawnDrone()
+        bool SpawnDrone()
         {
-            var p = SpawnPoint(4.5f, 7.5f, 80f);
-            p.y = FloorY + Random.Range(1.8f, 2.6f);
+            if (!SpawnPoint(3f, 7f, out var p)) return false;
+            p.y = FloorY + Random.Range(1.5f, 2.1f);   // under a normal ceiling
             Drone.Spawn(p, Wave);
+            return true;
         }
 
         public void RegisterKill(Enemy e)

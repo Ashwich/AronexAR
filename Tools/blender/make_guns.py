@@ -8,6 +8,9 @@
 import bpy, bmesh, math, sys, os
 from mathutils import Vector, Matrix
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hands, paint
+
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if len(argv) > 0 else "//out"
 PREV = argv[1] if len(argv) > 1 else "//prev"
@@ -251,7 +254,7 @@ def red_dot(parent, y=0.10, z_rail=0.033, name="Optic"):
     return zc
 
 
-# ---------------- hands (metaball, gloved) ----------------
+# ---------------- hands (see hands.py) ----------------
 
 class Frame:
     """Local frame around something gripped. z = axis of the gripped part, x = palm side, y = finger wrap direction."""
@@ -269,237 +272,136 @@ class Frame:
         return self.o + self.x * ((self.rx + out) * math.cos(t)) + self.y * ((self.ry + out) * math.sin(t)) + self.z * z
 
 
-K = 1.45  # metaball radius -> visible thickness
+def sleeve(name, hand, wrist, start, elbow):
+    """Combat-jacket sleeve with soft folds, from the glove cuff to past the elbow."""
+    w = wrist
+    axis = (elbow - start).normalized()
+    end = elbow + axis * 0.08
+    u = axis.orthogonal().normalized()
+    v = axis.cross(u)
+    bm = bmesh.new()
+    rings, segs = 46, 30
+    L = (end - start).length
+    rows = []
+    for i in range(rings):
+        t = i / (rings - 1)
+        s = t * L
+        row = []
+        for k in range(segs):
+            a = k / segs * math.tau
+            r = 0.0385 + 0.016 * min(1.0, s / 0.22)
+            # folds: bunched near the cuff, long diagonal ones further up
+            r += 0.0026 * math.sin(s * 210 + 1.3 * math.sin(a * 2 + 0.6)) * math.exp(-s / 0.05)
+            r += 0.0020 * math.sin(s * 75 + a * 2 + 1.7 * math.sin(a)) + 0.0012 * math.sin(a * 3 - s * 40)
+            if i == 0:
+                r -= 0.005
+            row.append(bm.verts.new(start + axis * (s - 0.012) + (u * math.cos(a) + v * math.sin(a)) * r - w))
+        rows.append(row)
+    for i in range(rings - 1):
+        for k in range(segs):
+            bm.faces.new((rows[i][k], rows[i][(k + 1) % segs], rows[i + 1][(k + 1) % segs], rows[i + 1][k]))
+    # turn the cuff edge inward so no gap shows
+    inner = [bm.verts.new(x.co.lerp(start - w + axis * 0.004, 0.35)) for x in rows[0]]
+    for k in range(segs):
+        bm.faces.new((inner[k], inner[(k + 1) % segs], rows[0][(k + 1) % segs], rows[0][k]))
+    bm_obj(name.replace("Hand", "Sleeve"), bm, "Sleeve", hand, bevel=0)
 
 
-def make_arm(name, parent, fingers, thumb, palm, wrist, elbow, finger_r=0.0088, grip=None, watch=False):
-    """Bare hand (skin, knuckles, nails) + tactical jacket sleeve. Origin at the wrist.
-    grip = (point, axis) of the gripped part, used to find the back of each finger for its nail."""
-    mb = bpy.data.metaballs.new(name + "MB")
-    mb.resolution = 0.0022
-    mb.render_resolution = 0.0022
-    mb.threshold = 0.6
-    mbo = bpy.data.objects.new(name + "MBObj", mb)
-    link(mbo, None)
+def make_arm(name, parent, F, fingers, thumb, wrist, elbow):
+    """F: Frame of the gripped part; the back of every finger bone points away from its axis."""
+    backs = []
+    for c in fingers:
+        b = []
+        for j in range(3):
+            mid = (V(c[j]) + V(c[j + 1])) / 2
+            d = mid - (F.o + F.z * (mid - F.o).dot(F.z))
+            b.append(d.normalized())
+        k = V(c[0]) - (F.o + F.z * (V(c[0]) - F.o).dot(F.z))
+        b[0] = (b[0] + k.normalized()).normalized()
+        backs.append(b)
+    return hands.build_hand(name, parent, M, link, box_uv, fingers, thumb, wrist, elbow, backs, sleeve)
 
-    def cap(a, b, r):
-        a, b = V(a), V(b)
-        d = b - a
-        el = mb.elements.new(type="CAPSULE")
-        el.co = (a + b) / 2
-        el.size_x = max(d.length / 2, 0.0005)
-        el.radius = r * K
-        el.rotation = V((1, 0, 0)).rotation_difference(d.normalized())
 
-    def ball(p, r, stiff=2.0):
-        el = mb.elements.new(type="BALL")
-        el.co = V(p)
-        el.radius = r * K
-        el.stiffness = stiff
-
-    nails = []
-    for i, chain in enumerate(fingers):
-        r = finger_r * (0.84 if i == 3 else 1.0)
-        n = len(chain)
-        for j in range(n - 1):
-            # Fingers taper toward the tip; segments are slightly slimmer than the knuckles between them.
-            cap(chain[j], chain[j + 1], r * (0.98 - 0.09 * j))
-            if j > 0:
-                ball(chain[j], r * (1.04 - 0.09 * j), stiff=1.2)   # knuckle
-        a, b = V(chain[-2]), V(chain[-1])
-        nails.append((a, b, r * (0.98 - 0.09 * (n - 2))))
-    for j in range(len(thumb) - 1):
-        cap(thumb[j], thumb[j + 1], 0.0102 * (1.0 - 0.07 * j))
-    nails.append((V(thumb[-2]), V(thumb[-1]), 0.0102 * (1.0 - 0.07 * (len(thumb) - 2))))
-    for p, r in palm:
-        ball(p, r)
-    cap(palm[len(palm) // 2][0], wrist, 0.019)
-    cap(wrist, elbow, 0.025)
-
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(mbo.evaluated_get(dg))
-    bpy.data.objects.remove(mbo)
-    # Origin at the wrist so the hand rotates naturally.
-    w = V(wrist)
-    me.transform(Matrix.Translation(-w))
-    ob = bpy.data.objects.new(name, me)
-    ob.location = w
-    me.materials.append(M["Glove"])
-    link(ob, parent)
-    # Light decimation only: the old smooth + 70% decimate pass is what made fingers look melted.
-    dec = ob.modifiers.new("dec", "DECIMATE")
-    dec.ratio = 0.6
-    for p in me.polygons:
-        p.use_smooth = True
-    wn = ob.modifiers.new("wn", "WEIGHTED_NORMAL")
-    wn.keep_sharp = False
-    ob.modifiers.new("tri", "TRIANGULATE")
-
-    # Tactical glove details: a hard knuckle guard across the finger roots, on the back of the hand.
-    gp, gax = (V(grip[0]), V(grip[1]).normalized()) if grip else (None, V((0, 1, 0)))
-    roots = [V(c[0]) for c in fingers]
-    rc = sum(roots, V((0, 0, 0))) / len(roots)
-    if gp is not None:
-        out = rc - (gp + gax * (rc - gp).dot(gax))
-    else:
-        out = V((0, 0, 1))
-    if out.length > 1e-5:
-        out.normalize()
-        span = (roots[0] - roots[-1])
-        L = span.length + 0.016
-        along = span.normalized() if span.length > 1e-5 else gax
-        side = along.cross(out).normalized()
-        pad = bmesh.new()
-        bmesh.ops.create_uvsphere(pad, u_segments=16, v_segments=8, radius=1.0)
-        m = Matrix((along * (L / 2), side * 0.0115, out * 0.0045)).transposed().to_4x4()
-        m.translation = rc + out * (finger_r * K * 0.95) - w
-        bmesh.ops.transform(pad, matrix=m, verts=pad.verts)
-        for v in pad.verts:   # flatten the top into a plate
-            d = (v.co - (m.translation)).dot(out)
-            if d > 0.0025:
-                v.co -= out * (d - 0.0025)
-        pm = bpy.data.meshes.new(name.replace("Hand", "Knuckle"))
-        pad.to_mesh(pm)
-        pad.free()
-        for pl in pm.polygons:
-            pl.use_smooth = True
-        po = bpy.data.objects.new(name.replace("Hand", "Knuckle"), pm)
-        pm.materials.append(M["GlovePad"])
-        link(po, ob)
-
-    # Gloves: no nails.
-    nails = []
-    nb = bmesh.new()
-    gp, gax = (V(grip[0]), V(grip[1]).normalized()) if grip else (None, None)
-    for a, b, r in nails:
-        d = (b - a).normalized()
-        if gp is not None:
-            out = b - (gp + gax * (b - gp).dot(gax))
-        else:
-            out = V((0, 0, 1))
-        out = out - d * out.dot(d)
-        if out.length < 1e-5:
-            continue
-        out.normalize()
-        side = d.cross(out).normalized()
-        c = b - d * (r * 0.55) + out * (r * 0.92 * K * 0.62)
-        tmp = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp, u_segments=12, v_segments=6, radius=1.0)
-        m = Matrix((side * (r * 0.78), d * (r * 1.05), out * (r * 0.16))).transposed().to_4x4()
-        m.translation = c - w
-        bmesh.ops.transform(tmp, matrix=m, verts=tmp.verts)
-        tm = bpy.data.meshes.new("t")
-        tmp.to_mesh(tm)
-        tmp.free()
-        nb.from_mesh(tm)
-        bpy.data.meshes.remove(tm)
-    if len(nb.verts):
-        nm = bpy.data.meshes.new(name.replace("Hand", "Nails"))
-        nb.to_mesh(nm)
-        nb.free()
-        for p in nm.polygons:
-            p.use_smooth = True
-        no = bpy.data.objects.new(name.replace("Hand", "Nails"), nm)
-        nm.materials.append(M["Nail"])
-        link(no, ob)
-    else:
-        nb.free()
-
-    # Sleeve: tactical jacket from a little behind the wrist to past the elbow, slightly wrinkled.
-    a = w + (V(elbow) - w).normalized() * 0.06
-    b = V(elbow) + (V(elbow) - w).normalized() * 0.08
-    bm = bm_rod(a - w, b - w, 1.0, segs=22)
-    axis = (b - a).normalized()
-    for v in bm.verts:
-        p = v.co + w
-        t = max(0.0, min(1.0, (p - a).dot(axis) / (b - a).length))
-        rad = 0.037 + 0.014 * t
-        c = a + axis * ((p - a).dot(axis))
-        off = p - c
-        if off.length > 1e-6:
-            v.co = c + off.normalized() * rad - w
-    sl = bm_obj(name.replace("Hand", "Sleeve"), bm, "Sleeve", ob, bevel=0.003, segs=2, angle=60)
-    sub = sl.modifiers.new("sub", "SUBSURF")
-    sub.levels = 1
-    sub.render_levels = 1
-    tex = bpy.data.textures.new(name + "Wr", "CLOUDS")
-    tex.noise_scale = 0.022
-    disp = sl.modifiers.new("disp", "DISPLACE")
-    disp.texture = tex
-    disp.strength = 0.007
-    disp.mid_level = 0.5
-    # elastic cuff
-    cuff = bm_rod(a - w - axis * 0.004, a - w + axis * 0.018, 0.0395, segs=22)
-    bm_obj(name.replace("Hand", "Cuff"), cuff, "Olive", ob, bevel=0.004, segs=2, angle=60)
-    sl.modifiers.move(len(sl.modifiers) - 2, 1)
-    sl.modifiers.move(len(sl.modifiers) - 1, 2)
-
-    strap = bm_rod(-axis * 0.004, axis * 0.016, 0.0262, segs=22)
-    bm_obj(name.replace("Hand", "Strap"), strap, "GlovePad", ob, bevel=0.002, segs=2, angle=60)
-
-    if watch:
-        # Wristwatch just in front of the cuff: strap ring + face on the back of the wrist.
-        wp = w + axis * 0.034
-        strap = bm_rod(wp - w - axis * 0.009, wp - w + axis * 0.009, 0.0275, segs=24)
-        bm_obj(name.replace("Hand", "Watch"), strap, "Watch", ob, bevel=0.002, segs=2, angle=60)
-        up = V((0, 0, 1)) - axis * axis.z
-        up = up.normalized() if up.length > 1e-4 else V((1, 0, 0))
-        face = bm_rod(wp - w + up * 0.024, wp - w + up * 0.031, 0.016, segs=24)
-        bm_obj(name.replace("Hand", "WatchFace"), face, "Metal", ob, bevel=0.0015, segs=2, angle=60)
-    return ob
+def wrap(F, zs, t0, out=0.0098, knuckle=0.004, lens=(0.043, 0.026, 0.021), scale=(0.97, 1.0, 0.95, 0.80)):
+    """Four fingers wrapped round the frame. Bones have real lengths: each joint is placed by walking round
+    the grip until the bone is long enough. t0 = angle of the knuckles."""
+    res = []
+    for z, sc in zip(zs, scale):
+        th = t0
+        chain = [F.P(th, z, out + knuckle)]
+        for j, L in enumerate(lens):
+            L *= sc
+            a = th
+            o = out - 0.0012 * j
+            while a < th + 150 and (F.P(a, z - 0.0015 * (j + 1), o) - chain[-1]).length < L:
+                a += 1.0
+            th = a
+            chain.append(F.P(th, z - 0.0015 * (j + 1), o))
+        res.append(chain)
+    return res
 
 
 def grip_hand(name, parent, bot, top, mirror, elbow, depth=0.022, width=0.015, index_to=None, thumb_tip=None,
-              z_shift=0.0, wrap_scale=1.0):
-    """Hand wrapped around a pistol/vertical grip. Palm on the back strap, fingers around the front."""
+              z_shift=0.0):
+    """Hand on a pistol / vertical grip: web of the thumb high on the back strap, wrist BEHIND the grip."""
     ax = (top - bot).normalized()
     c = (top + bot) / 2 + ax * z_shift
-    back = V((0, -ax.z, ax.y)) if abs(ax.x) < 0.5 else V((0, -1, 0))
-    back = (back - ax * back.dot(ax)).normalized()
+    back = V((0, -ax.z, ax.y))
     F = Frame(c, ax, back, mirror, depth, width)
     h = (top - bot).length / 2
-    zs = [h - 0.024, h - 0.043, h - 0.0615, h - 0.079]
-    fr = 0.0068
-    fingers = []
-    for i, z in enumerate(zs):
-        if i == 0 and index_to is not None:
-            k = F.P(80, z, fr)
-            fingers.append([k, (k + V(index_to)) / 2 + F.y * 0.004, V(index_to)])
-            continue
-        w = wrap_scale
-        fingers.append([F.P(70, z, fr), F.P(70 + 55 * w, z - 0.002, fr), F.P(70 + 105 * w, z - 0.004, fr),
-                        F.P(70 + 145 * w, z - 0.006, fr * 0.85)])
-    palm = []
-    for th in (-30, 0, 30, 58):
-        for z in (zs[0] + 0.004, zs[1], zs[2], zs[3] - 0.004):
-            palm.append((F.P(th, z, 0.0075), 0.0115))
-    tb = F.P(-30, zs[2], 0.009)
+    zs = [h - 0.013, h - 0.033, h - 0.0525, h - 0.0705]
+    fingers = wrap(F, zs, 42)
+    if index_to is not None:
+        # Trigger finger: straight along the frame, last joint bent in to the trigger.
+        tip = V(index_to)
+        side = F.y
+        k = F.P(42, zs[0] + 0.004, 0.0135)
+        dip = tip + side * 0.0135 + V((0, -0.013, 0.002))
+        pip = k.lerp(dip, 0.60) + side * 0.0065 + V((0, 0, 0.003))
+        fingers[0] = [k, pip, dip, tip + side * 0.002]
+    zm = (zs[1] + zs[2]) / 2
+    # The forearm comes from straight behind, however slanted the grip is.
+    behind = (F.x * 0.35 + V((0, -1, -0.10)) * 0.65).normalized()
+    wrist = F.o + behind * (F.rx + 0.066) + F.y * 0.006 + F.z * (zm - 0.006)
     if thumb_tip is None:
-        thumb_tip = F.P(-95, h + 0.006, 0.006)
-    thumb = [tb, F.P(-75, zs[0] - 0.004, 0.0075), V(thumb_tip)]
-    wrist = F.P(10, zs[3] - 0.018, 0.034) - F.z * 0.012
-    empty(name.replace("Hand", "Palm"), F.P(15, (zs[1] + zs[2]) / 2, 0.0), parent)
-    return make_arm(name, parent, fingers, thumb, palm, wrist, elbow, grip=(c, ax), watch=(mirror < 0))
+        thumb_tip = F.P(-120, h - 0.004, 0.010)
+    tip = V(thumb_tip) - F.y * 0.004
+    cmc = F.o + behind * (F.rx + 0.046) - F.y * 0.012 + F.z * (zs[0] - 0.016)
+    mcp = F.P(-42, zs[0] + 0.006, 0.0135)
+    ip = mcp.lerp(tip, 0.55) - F.y * 0.005 + F.z * 0.003
+    empty(name.replace("Hand", "Palm"), F.P(15, zm, 0.0), parent)
+    return make_arm(name, parent, F, fingers, [cmc, mcp, ip, tip], wrist, elbow)
 
 
-def under_hand(name, parent, origin, radius, elbow, mirror=-1, spread=0.019, wrap=1.0):
-    """Support hand under a handguard/forend running along +Y: palm below, fingers curling up the right side."""
+def support_hand(name, parent, bot, top, elbow, thumb_tip):
+    """Left hand of a two-handed pistol hold: palm on the left of the grip, fingers over the shooting hand's."""
+    ax = (top - bot).normalized()
+    F = Frame((top + bot) / 2, ax, V((-1, 0, 0)), -1, 0.036, 0.044)
+    h = (top - bot).length / 2
+    zs = [h - 0.030, h - 0.0495, h - 0.069, h - 0.087]
+    fingers = wrap(F, zs, 30, out=0.0100)
+    zm = (zs[1] + zs[2]) / 2
+    wrist = F.o + F.x * 0.052 - F.y * 0.052 + F.z * (zm - 0.006)
+    tip = V(thumb_tip)
+    cmc = F.o + F.x * 0.046 - F.y * 0.030 + F.z * (zs[0] - 0.004)
+    mcp = F.o + F.x * 0.038 + F.y * 0.002 + F.z * (zs[0] + 0.021)
+    ip = mcp.lerp(tip, 0.55) + F.x * 0.004 + F.z * 0.003
+    empty(name.replace("Hand", "Palm"), F.P(0, zm, 0.0), parent)
+    return make_arm(name, parent, F, fingers, [cmc, mcp, ip, tip], wrist, elbow)
+
+
+def under_hand(name, parent, origin, radius, elbow, mirror=-1):
+    """Support hand under a handguard along +Y: palm below, fingers up the right side, thumb up the left."""
     F = Frame(origin, V((0, 1, 0)), V((0, 0, -1)), mirror, radius)
-    zs = [1.5 * spread, 0.5 * spread, -0.5 * spread, -1.5 * spread]
-    fr = 0.0068
-    fingers = []
-    for z in zs:
-        fingers.append([F.P(50, z, fr), F.P(50 + 40 * wrap, z + 0.002, fr), F.P(50 + 75 * wrap, z + 0.003, fr),
-                        F.P(50 + 100 * wrap, z + 0.003, fr * 0.85)])
-    palm = []
-    for th in (-42, -14, 14, 40):
-        for z in (zs[0], zs[1], zs[2], zs[3] - 0.006):
-            palm.append((F.P(th, z, 0.0075), 0.0115))
-    thumb = [F.P(-45, zs[3] - 0.006, 0.009), F.P(-68, zs[2] + 0.012, 0.0075), F.P(-80, zs[0] + 0.018, 0.0065)]
-    wrist = F.P(-15, zs[3] - 0.03, 0.028)
+    zs = [0.030, 0.010, -0.0095, -0.0280]
+    fingers = wrap(F, zs, 28)
+    wrist = F.o + F.x * (radius + 0.030) - F.y * 0.058 + F.z * (-0.036)
+    cmc = F.o + F.x * (radius + 0.018) - F.y * 0.042 + F.z * (-0.010)
+    mcp = F.P(-62, 0.018, 0.014)
+    ip = F.P(-88, 0.038, 0.0125)
+    tip = F.P(-104, 0.058, 0.0100)
     empty(name.replace("Hand", "Palm"), F.P(0, 0.0, 0.0), parent)
-    return make_arm(name, parent, fingers, thumb, palm, wrist, elbow, grip=(V(origin), V((0, 1, 0))), watch=True)
+    return make_arm(name, parent, F, fingers, [cmc, mcp, ip, tip], wrist, elbow)
 
 
 # ---------------- guns ----------------
@@ -556,16 +458,7 @@ def make_p9():
     bot, top = V((0, -0.008, -0.138)), V((0, 0.019, -0.046))
     grip_hand("HandR", R, bot, top, 1, elbow=(0.085, -0.30, -0.27), depth=0.024, width=0.0145,
               index_to=(0.0055, 0.071, -0.052), thumb_tip=(-0.0175, 0.046, -0.026))
-    # support hand cups the shooting hand
-    ax = (top - bot).normalized()
-    F = Frame((top + bot) / 2 - ax * 0.008, ax, V((-1, 0, 0)), -1, 0.040, 0.032)
-    zs = [0.004, -0.016, -0.035, -0.052]
-    fingers = [[F.P(40, z, 0.009), F.P(80, z, 0.009), F.P(118, z - 0.003, 0.009), F.P(150, z - 0.005, 0.008)] for z in zs]
-    palm = [(F.P(th, z, 0.010), 0.0125) for th in (-45, -15, 12, 35) for z in (zs[0], zs[1], zs[2], zs[3] - 0.004)]
-    thumb = [F.P(-5, zs[0] - 0.004, 0.012), (-0.022, 0.03, -0.040), (-0.020, 0.062, -0.034)]
-    wrist = F.P(-40, zs[3] - 0.018, 0.03)
-    empty("PalmL", F.P(0, (zs[1] + zs[2]) / 2, 0.0), R)
-    make_arm("HandL", R, fingers, thumb, palm, wrist, (-0.17, -0.27, -0.26), grip=((top + bot) / 2, ax), watch=True)
+    support_hand("HandL", R, bot, top, (-0.16, -0.30, -0.22), (-0.026, 0.062, -0.030))
     return R
 
 
@@ -882,14 +775,7 @@ def glb_pistol(gid, file, length, flip=False):
     h = (top - bot).length
     grip_hand("HandR", R, bot, top, 1, elbow=(0.085, -0.30, -0.27), depth=0.024, width=0.0145,
               index_to=(0.0055, top.y + 0.045, top.z - 0.004), thumb_tip=(-0.0175, top.y + 0.03, top.z + 0.018))
-    F = Frame((top + bot) / 2 - ax * 0.008, ax, V((-1, 0, 0)), -1, 0.040, 0.032)
-    zs = [0.004, -0.016, -0.035, -0.052]
-    fingers = [[F.P(40, z, 0.009), F.P(80, z, 0.009), F.P(118, z - 0.003, 0.009), F.P(150, z - 0.005, 0.008)] for z in zs]
-    palm = [(F.P(th, z, 0.010), 0.0125) for th in (-45, -15, 12, 35) for z in (zs[0], zs[1], zs[2], zs[3] - 0.004)]
-    thumb = [F.P(-5, zs[0] - 0.004, 0.012), (-0.022, top.y + 0.01, top.z + 0.006), (-0.020, top.y + 0.04, top.z + 0.012)]
-    wrist = F.P(-40, zs[3] - 0.018, 0.03)
-    empty("PalmL", F.P(0, (zs[1] + zs[2]) / 2, 0.0), R)
-    make_arm("HandL", R, fingers, thumb, palm, wrist, (-0.17, -0.27, -0.26), grip=((top + bot) / 2, ax), watch=True)
+    support_hand("HandL", R, bot, top, (-0.16, -0.30, -0.22), (-0.026, top.y + 0.045, top.z + 0.012))
     print("[guns]", gid, "grip", tuple(round(c, 3) for c in bot), tuple(round(c, 3) for c in top))
     return R
 
@@ -1021,7 +907,10 @@ def build(gid, fn):
     reset()
     setup_render()
     root = fn()
+    painted = paint.paint(gid, root, M, TEX_OUT)
     export(root, os.path.join(OUT, gid + ".fbx"))
+    if painted:
+        paint.preview_mode(*painted, M)
     if gid == "props":
         render(os.path.join(PREV, gid + "_side.png"), (0.5, 0.0, 0.0), (math.radians(90), 0, math.radians(90)), ortho=0.16)
         return
@@ -1031,13 +920,11 @@ def build(gid, fn):
     render(os.path.join(PREV, gid + "_ads.png"), ads.location, (math.radians(90), 0, 0))
     render(os.path.join(PREV, gid + "_side.png"), (1.0, 0.25, -0.05), (math.radians(90), 0, math.radians(90)), ortho=1.3)
     if DEBUG:
-        for o in root.children:
-            if o.name.startswith("HandR") or o.name.startswith("HandL"):
-                c = o.location
-                render(os.path.join(PREV, gid + "_" + o.name + "_r.png"), (c.x + 0.5, c.y + 0.03, c.z + 0.02), (math.radians(90), 0, math.radians(90)), ortho=0.22)
-                render(os.path.join(PREV, gid + "_" + o.name + "_l.png"), (c.x - 0.5, c.y + 0.03, c.z + 0.02), (math.radians(90), 0, math.radians(-90)), ortho=0.22)
-                render(os.path.join(PREV, gid + "_" + o.name + "_b.png"), (c.x, c.y + 0.03, c.z - 0.5), (0, 0, 0), ortho=0.22)
-                render(os.path.join(PREV, gid + "_" + o.name + "_f.png"), (c.x, c.y + 0.5, c.z + 0.02), (math.radians(90), 0, math.radians(180)), ortho=0.22)
+        hl = [o for o in root.children if o.name.startswith("HandL")][0].location
+        for tag, off in (("r", (0.5, 0.12, 0.12)), ("l", (-0.5, 0.12, 0.12)), ("f", (-0.2, 0.5, 0.05)), ("u", (-0.15, -0.35, 0.42))):
+            t = V((0, (hl.y if abs(hl.y) > 0.15 else 0.0) + 0.02, -0.06))
+            loc = t + V(off)
+            render(os.path.join(PREV, gid + "_h" + tag + ".png"), loc, (t - loc).to_track_quat("-Z", "Y").to_euler(), fov=30)
     print("[guns] built", gid)
 
 

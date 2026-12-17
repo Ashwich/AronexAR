@@ -157,6 +157,13 @@ namespace Aronex
             yield return Wait(0.6f);
             Shot("02c_skins");
             UIManager.I.ArmoryTab(0);
+            UIManager.I.ShowShop();
+            yield return Wait(0.4f);
+            Shot("02d_shop");
+            UIManager.I.CloseShop();
+            UIManager.I.ShowSettings();
+            yield return Wait(0.4f);
+            Shot("02e_settings");
 
             Step("controls editor");
             UIManager.I.ShowEditor();
@@ -198,6 +205,19 @@ namespace Aronex
                 yield return Wait(def.shellReload ? 0.5f : def.reload * 0.35f);
                 Shot("09_" + id + "_reload");
                 yield return Wait(def.shellReload ? 3.5f : def.reload);
+            }
+
+            Step("spawn places");
+            {
+                int outside = 0;
+                for (int i = 0; i < 200; i++)
+                {
+                    if (!World.TrySpawnPoint(ARRig.I.Cam, 2.6f, 6f, GameManager.I.FloorY, out var sp)) continue;
+                    float vx = ARRig.I.Cam.WorldToViewportPoint(sp + Vector3.up).x;
+                    if (vx < -0.35f || vx > 1.35f || World.Blocked(ARRig.I.Cam.transform.position, sp + Vector3.up)) outside++;
+                }
+                log.AppendLine("[spawn] points out of view or behind a wall: " + outside + " / 200");
+                if (outside > 0) errors++;
             }
 
             Step("grenade");

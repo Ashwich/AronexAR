@@ -70,6 +70,7 @@ namespace Aronex
             BuildSettings();
             BuildPause();
             BuildPermission();
+            BuildShop();
             Settings.Apply();
             ShowMenu();
             BuildIntro();

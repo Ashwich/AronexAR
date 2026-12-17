@@ -25,6 +25,18 @@ namespace AronexEditor
             mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
         }
 
+        /// <summary>Gun paintings: the "_m" maps hold numbers (metal, smoothness, glow), not colours.</summary>
+        void OnPreprocessTexture()
+        {
+            if (!assetPath.Contains("/Resources/GunTex/")) return;
+            var ti = (TextureImporter)assetImporter;
+            ti.sRGBTexture = !assetPath.EndsWith("_m.png");
+            ti.alphaIsTransparency = false;
+            ti.maxTextureSize = 1024;
+            ti.mipmapEnabled = true;
+            ti.anisoLevel = 4;
+        }
+
         /// <summary>Restores nested parts the Blender script exported flat as "Name@Parent".</summary>
         void OnPostprocessModel(GameObject g)
         {

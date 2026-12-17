@@ -248,7 +248,8 @@ namespace Aronex
             if (armoryTab == 1)
             {
                 if (owned) SetAction("UPGRADES", grey, false, "Upgrades are kept forever", null);
-                else SetAction("BUY   " + w.price, Economy.Coins >= w.price ? Palette.Gold : grey, Economy.Coins >= w.price, "Buy the gun to upgrade it", () => BuyGun(w));
+                else if (Economy.Coins >= w.price) SetAction("BUY   " + w.price, Palette.Gold, true, "Buy the gun to upgrade it", () => BuyGun(w));
+                else NeedCoins(w.price);
                 return;
             }
             if (armoryTab == 2)
@@ -268,8 +269,8 @@ namespace Aronex
                 else if (unlocked) SetAction("GET THE GUN FIRST", grey, false, "Buy the " + w.name + " in GUNS", null);
                 else if (s.price > 0)
                 {
-                    bool afford = Economy.Coins >= s.price;
-                    SetAction("BUY   " + s.price, afford ? Palette.Gold : grey, afford, "Or reach level " + s.unlockLevel + " to unlock it free", () =>
+                    if (Economy.Coins < s.price) { NeedCoins(s.price); return; }
+                    SetAction("BUY   " + s.price, Palette.Gold, true, "Or reach level " + s.unlockLevel + " to unlock it free", () =>
                     {
                         if (!Progression.BuySkin(s)) { Sfx.Play("click", 0.6f); return; }
                         Sfx.Play("coin", 0.7f);
@@ -290,11 +291,14 @@ namespace Aronex
             });
             else
             {
-                bool afford = Economy.Coins >= w.price;
-                SetAction("BUY   " + w.price, afford ? Palette.Gold : grey, afford,
-                    afford ? "" : "You need " + (w.price - Economy.Coins) + " more coins", () => BuyGun(w));
+                if (Economy.Coins < w.price) NeedCoins(w.price);
+                else SetAction("BUY   " + w.price, Palette.Gold, true, "", () => BuyGun(w));
             }
         }
+
+        /// <summary>Not enough coins: the main button opens the coin shop instead of being greyed out.</summary>
+        void NeedCoins(int price) =>
+            SetAction("GET COINS", Palette.Lime, true, "Costs " + price + "  -  you need " + (price - Economy.Coins) + " more", ShowShop);
 
         void BuyGun(WeaponDef w)
         {
