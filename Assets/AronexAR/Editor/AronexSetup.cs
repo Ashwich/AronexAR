@@ -296,6 +296,8 @@ namespace AronexEditor
             var bg = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "icon_bg.png");
             if (icon == null) { Debug.LogWarning("[Aronex] App icon not found in " + dir); return; }
             PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+#if UNITY_ANDROID
+            // AndroidPlatformIconKind lives in the Android module, which the iOS build machine does not have.
             try
             {
                 if (fg != null && bg != null)
@@ -306,6 +308,7 @@ namespace AronexEditor
                 }
             }
             catch (System.Exception e) { Debug.LogWarning("[Aronex] Android icons: " + e.Message); }
+#endif
         }
 
         // ---------- XR ----------
