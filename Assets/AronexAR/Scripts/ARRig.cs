@@ -115,6 +115,14 @@ namespace Aronex
             probe.RenderProbe();
         }
 
+#if UNITY_IOS && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern int AronexCameraStatus();
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void AronexRequestCamera();
+#endif
+
+        /// <summary>Why AR is not running, for the help screen.</summary>
+        public string ARStatus => "AR: " + ARSession.state + (ARSession.notTrackingReason != NotTrackingReason.None ? " / " + ARSession.notTrackingReason : "");
+
         IEnumerator RequestCamera()
         {
 #if UNITY_ANDROID
@@ -130,10 +138,15 @@ namespace Aronex
                 while (!done && t < 60f) { t += Time.unscaledDeltaTime; yield return null; }
             }
             CameraDenied = !Permission.HasUserAuthorizedPermission(Permission.Camera);
-#elif UNITY_IOS
-            if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
-                yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
-            CameraDenied = !Application.HasUserAuthorization(UserAuthorization.WebCam);
+#elif UNITY_IOS && !UNITY_EDITOR
+            if (AronexCameraStatus() == 0)
+            {
+                AronexRequestCamera();   // shows the iOS "Allow camera?" prompt
+                float t = 0f;
+                while (AronexCameraStatus() == 0 && t < 120f) { t += Time.unscaledDeltaTime; yield return null; }
+            }
+            int st = AronexCameraStatus();
+            CameraDenied = st == 1 || st == 2;
 #endif
             if (CameraDenied) Debug.LogWarning("[Aronex] Camera permission denied.");
             yield break;
@@ -145,8 +158,8 @@ namespace Aronex
             if (!focus || !Mobile || !CameraDenied) return;
 #if UNITY_ANDROID
             bool ok = Permission.HasUserAuthorizedPermission(Permission.Camera);
-#elif UNITY_IOS
-            bool ok = Application.HasUserAuthorization(UserAuthorization.WebCam);
+#elif UNITY_IOS && !UNITY_EDITOR
+            bool ok = AronexCameraStatus() == 3;
 #else
             bool ok = true;
 #endif

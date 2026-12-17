@@ -29,7 +29,8 @@ def reset():
         ("Metal",   (0.075, 0.078, 0.085), 0.85, 0.38),
         ("Polymer", (0.040, 0.042, 0.046), 0.0,  0.62),
         ("Accent",  (0.22, 0.24, 0.20),    0.0,  0.55),
-        ("Glove",   (0.055, 0.055, 0.06),  0.0,  0.85),
+        ("Glove",   (0.075, 0.072, 0.068), 0.0,  0.85),
+        ("GlovePad",(0.03, 0.03, 0.032),   0.1,  0.6),
         ("Sleeve",  (0.16, 0.18, 0.13),    0.0,  0.95),
         ("Glass",   (0.08, 0.16, 0.2),     0.0,  0.05),
         ("Emit",    (1.0, 0.08, 0.06),     0.0,  0.3),
@@ -324,20 +325,51 @@ def make_arm(name, parent, fingers, thumb, palm, wrist, elbow, finger_r=0.0088, 
     me.transform(Matrix.Translation(-w))
     ob = bpy.data.objects.new(name, me)
     ob.location = w
-    me.materials.append(M["Skin"])
+    me.materials.append(M["Glove"])
     link(ob, parent)
-    sm = ob.modifiers.new("smooth", "LAPLACIANSMOOTH")
-    sm.lambda_factor = 0.6
-    sm.iterations = 3
+    # Light decimation only: the old smooth + 70% decimate pass is what made fingers look melted.
     dec = ob.modifiers.new("dec", "DECIMATE")
-    dec.ratio = 0.3
+    dec.ratio = 0.6
     for p in me.polygons:
         p.use_smooth = True
     wn = ob.modifiers.new("wn", "WEIGHTED_NORMAL")
     wn.keep_sharp = False
     ob.modifiers.new("tri", "TRIANGULATE")
 
-    # Fingernails: thin rounded plates on the back of each fingertip.
+    # Tactical glove details: a hard knuckle guard across the finger roots, on the back of the hand.
+    gp, gax = (V(grip[0]), V(grip[1]).normalized()) if grip else (None, V((0, 1, 0)))
+    roots = [V(c[0]) for c in fingers]
+    rc = sum(roots, V((0, 0, 0))) / len(roots)
+    if gp is not None:
+        out = rc - (gp + gax * (rc - gp).dot(gax))
+    else:
+        out = V((0, 0, 1))
+    if out.length > 1e-5:
+        out.normalize()
+        span = (roots[0] - roots[-1])
+        L = span.length + 0.016
+        along = span.normalized() if span.length > 1e-5 else gax
+        side = along.cross(out).normalized()
+        pad = bmesh.new()
+        bmesh.ops.create_uvsphere(pad, u_segments=16, v_segments=8, radius=1.0)
+        m = Matrix((along * (L / 2), side * 0.0115, out * 0.0045)).transposed().to_4x4()
+        m.translation = rc + out * (finger_r * K * 0.95) - w
+        bmesh.ops.transform(pad, matrix=m, verts=pad.verts)
+        for v in pad.verts:   # flatten the top into a plate
+            d = (v.co - (m.translation)).dot(out)
+            if d > 0.0025:
+                v.co -= out * (d - 0.0025)
+        pm = bpy.data.meshes.new(name.replace("Hand", "Knuckle"))
+        pad.to_mesh(pm)
+        pad.free()
+        for pl in pm.polygons:
+            pl.use_smooth = True
+        po = bpy.data.objects.new(name.replace("Hand", "Knuckle"), pm)
+        pm.materials.append(M["GlovePad"])
+        link(po, ob)
+
+    # Gloves: no nails.
+    nails = []
     nb = bmesh.new()
     gp, gax = (V(grip[0]), V(grip[1]).normalized()) if grip else (None, None)
     for a, b, r in nails:
@@ -403,9 +435,12 @@ def make_arm(name, parent, fingers, thumb, palm, wrist, elbow, finger_r=0.0088, 
     sl.modifiers.move(len(sl.modifiers) - 2, 1)
     sl.modifiers.move(len(sl.modifiers) - 1, 2)
 
+    strap = bm_rod(-axis * 0.004, axis * 0.016, 0.0262, segs=22)
+    bm_obj(name.replace("Hand", "Strap"), strap, "GlovePad", ob, bevel=0.002, segs=2, angle=60)
+
     if watch:
         # Wristwatch just in front of the cuff: strap ring + face on the back of the wrist.
-        wp = w + axis * 0.03
+        wp = w + axis * 0.034
         strap = bm_rod(wp - w - axis * 0.009, wp - w + axis * 0.009, 0.0275, segs=24)
         bm_obj(name.replace("Hand", "Watch"), strap, "Watch", ob, bevel=0.002, segs=2, angle=60)
         up = V((0, 0, 1)) - axis * axis.z
@@ -726,6 +761,147 @@ def make_ls():
     return R
 
 
+# ---------------- imported models (GLB from the user) ----------------
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEX_OUT = os.path.join(HERE, "..", "..", "Assets", "AronexAR", "Resources", "GunTex")
+
+
+def import_glb(gid, path, length, flip=False):
+    """Imports a one-piece GLB gun, turns it to the game's axes (muzzle +Y, up +Z, bore at z=0),
+    scales it to `length` metres, saves its texture for Unity and returns (root, mesh object)."""
+    R = gun_root(gid)
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    bpy.context.view_layer.update()
+    # Bake every mesh into world space and join them.
+    me = bpy.data.meshes.new(gid + "Body")
+    bm = bmesh.new()
+    for o in meshes:
+        tmp = o.data.copy()
+        tmp.transform(o.matrix_world)
+        bm.from_mesh(tmp)
+        bpy.data.meshes.remove(tmp)
+    img = None
+    for o in meshes:
+        for m in o.data.materials:
+            if m and m.use_nodes:
+                for n in m.node_tree.nodes:
+                    if n.type == "TEX_IMAGE" and n.image is not None and img is None:
+                        img = n.image
+    bm.to_mesh(me)
+    bm.free()
+    for o in new:
+        bpy.data.objects.remove(o)
+    # Longest axis = barrel. Muzzle end = the end with the thinner cross-section (the grip end is tall).
+    vs = [v.co.copy() for v in me.vertices]
+    mn = V((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    mx = V((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    size = mx - mn
+    ax = max(range(3), key=lambda i: size[i])
+    others = [i for i in range(3) if i != ax]
+    up = max(others, key=lambda i: size[i])      # the grip makes the gun tallest vertically
+    side = [i for i in others if i != up][0]
+    def ext(sel):
+        pts = [v for v in vs if sel(v[ax])]
+        return max(v[up] for v in pts) - min(v[up] for v in pts) if pts else 0.0
+    lo, hi = mn[ax], mx[ax]
+    tall_lo = ext(lambda t: t < lo + 0.25 * (hi - lo))
+    tall_hi = ext(lambda t: t > hi - 0.25 * (hi - lo))
+    fwd_sign = 1.0 if tall_lo > tall_hi else -1.0        # muzzle is at the short end
+    # Up: the barrel (muzzle end) sits at the top of the gun; grip hangs below.
+    muz = [v for v in vs if (v[ax] - lo if fwd_sign > 0 else hi - v[ax]) > 0.85 * (hi - lo)]
+    mz = sum(v[up] for v in muz) / len(muz)
+    up_sign = 1.0 if mz > (mn[up] + mx[up]) / 2 else -1.0
+    if flip:
+        up_sign = -up_sign
+    rows = [[0.0] * 3 for _ in range(3)]
+    rows[1][ax] = fwd_sign                 # new Y
+    rows[2][up] = up_sign                  # new Z
+    rows[0][side] = 1.0                    # new X
+    m3 = Matrix(rows)
+    if m3.determinant() < 0:
+        rows[0][side] = -1.0
+        m3 = Matrix(rows)
+    me.transform(m3.to_4x4())
+    vs = [v.co.copy() for v in me.vertices]
+    mn = V((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    mx = V((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    k = length / (mx.y - mn.y)
+    me.transform(Matrix.Scale(k, 4))
+    vs = [v.co.copy() for v in me.vertices]
+    mn = V((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
+    mx = V((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+    # Bore height: centre of the front 10% of the gun.
+    front = [v for v in vs if v.y > mx.y - 0.1 * (mx.y - mn.y)]
+    bz = (min(v.z for v in front) + max(v.z for v in front)) / 2
+    bx = (mn.x + mx.x) / 2
+    me.transform(Matrix.Translation(V((-bx, -mx.y + 0.19, -bz))))   # muzzle at y=0.19 like the P9
+    for p in me.polygons:
+        p.use_smooth = True
+    me.materials.clear()
+    mat = bpy.data.materials.new("Tex")
+    me.materials.append(mat)
+    ob = bpy.data.objects.new("Body", me)
+    link(ob, R)
+    if img is not None:
+        os.makedirs(TEX_OUT, exist_ok=True)
+        img.filepath_raw = os.path.join(TEX_OUT, gid + ".png")
+        img.file_format = "PNG"
+        img.save()
+    return R, ob
+
+
+def grip_points(ob):
+    """Finds the grip: the part hanging below the bore at the back. Returns (bottom, top) on its centre line."""
+    vs = [v.co for v in ob.data.vertices]
+    zmin = min(v.z for v in vs)
+    y0 = min(v.y for v in vs)
+    yb = y0 + 0.5 * (max(v.y for v in vs) - y0)    # the grip is in the rear half (skips the trigger guard)
+    def band(z0, z1):
+        pts = [v for v in vs if z0 <= v.z <= z1 and v.y < yb]
+        return V((0, sum(v.y for v in pts) / len(pts), (z0 + z1) / 2)) if pts else None
+    bot = band(zmin, zmin + 0.012)
+    top = band(zmin * 0.42 - 0.006, zmin * 0.42 + 0.006)
+    return bot, top
+
+
+def glb_pistol(gid, file, length, flip=False):
+    R, body = import_glb(gid, os.path.join(HERE, "glb", file), length, flip)
+    vs = [v.co for v in body.data.vertices]
+    ymax = max(v.y for v in vs)
+    empty("Muzzle", (0, ymax + 0.002, 0), R)
+    # Revolvers keep their casings: no Eject point.
+    bot, top = grip_points(body)
+    # Sights sit on top of the gun: the camera aims along the top edge.
+    topz = max(v.z for v in vs if v.y > ymax - 0.06)
+    views(R, (-0.06, -0.25, 0.03), (0, -0.27, topz + 0.004))
+    ax = (top - bot).normalized()
+    h = (top - bot).length
+    grip_hand("HandR", R, bot, top, 1, elbow=(0.085, -0.30, -0.27), depth=0.024, width=0.0145,
+              index_to=(0.0055, top.y + 0.045, top.z - 0.004), thumb_tip=(-0.0175, top.y + 0.03, top.z + 0.018))
+    F = Frame((top + bot) / 2 - ax * 0.008, ax, V((-1, 0, 0)), -1, 0.040, 0.032)
+    zs = [0.004, -0.016, -0.035, -0.052]
+    fingers = [[F.P(40, z, 0.009), F.P(80, z, 0.009), F.P(118, z - 0.003, 0.009), F.P(150, z - 0.005, 0.008)] for z in zs]
+    palm = [(F.P(th, z, 0.010), 0.0125) for th in (-45, -15, 12, 35) for z in (zs[0], zs[1], zs[2], zs[3] - 0.004)]
+    thumb = [F.P(-5, zs[0] - 0.004, 0.012), (-0.022, top.y + 0.01, top.z + 0.006), (-0.020, top.y + 0.04, top.z + 0.012)]
+    wrist = F.P(-40, zs[3] - 0.018, 0.03)
+    empty("PalmL", F.P(0, (zs[1] + zs[2]) / 2, 0.0), R)
+    make_arm("HandL", R, fingers, thumb, palm, wrist, (-0.17, -0.27, -0.26), grip=((top + bot) / 2, ax), watch=True)
+    print("[guns]", gid, "grip", tuple(round(c, 3) for c in bot), tuple(round(c, 3) for c in top))
+    return R
+
+
+def make_kraken():
+    return glb_pistol("kr", "kraken.glb", 0.30)
+
+
+def make_chrono():
+    return glb_pistol("ch", "chrono.glb", 0.34)
+
+
 def make_props():
     R = empty("props", (0, 0, 0), None)
     G = empty("Grenade", (0, 0, 0), R)
@@ -865,7 +1041,8 @@ def build(gid, fn):
     print("[guns] built", gid)
 
 
-GUNS = [("p9", make_p9), ("vx9", make_vx9), ("ar7", make_ar7), ("b12", make_b12), ("ls", make_ls), ("props", make_props)]
+GUNS = [("p9", make_p9), ("vx9", make_vx9), ("ar7", make_ar7), ("b12", make_b12), ("ls", make_ls), ("props", make_props),
+        ("kr", make_kraken), ("ch", make_chrono)]
 for gid, fn in GUNS:
     if ONLY and gid != ONLY:
         continue

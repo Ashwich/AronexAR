@@ -166,6 +166,7 @@ namespace Aronex
         /// <summary>Swaps the FBX's imported materials for tuned game materials by name.</summary>
         public static void ApplyMaterials(GameObject root, GunSkin skin)
         {
+            string gid = root.name.Replace("(Clone)", "").Replace("Gun_", "").Trim();
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 var mats = r.sharedMaterials;
@@ -174,7 +175,7 @@ namespace Aronex
                     string n = mats[i] != null ? mats[i].name.Replace(" (Instance)", "") : "";
                     int dot = n.IndexOf('.');
                     if (dot > 0) n = n.Substring(0, dot);
-                    mats[i] = GameMat(n, skin);
+                    mats[i] = GameMat(n, skin, gid);
                 }
                 r.sharedMaterials = mats;
                 r.shadowCastingMode = ShadowCastingMode.Off;
@@ -182,20 +183,24 @@ namespace Aronex
             }
         }
 
-        static Material GameMat(string n, GunSkin s)
+        static Material GameMat(string n, GunSkin s, string gid)
         {
             switch (n)
             {
                 // Textured: machined steel, stippled polymer, worn paint (see GunSurface).
                 case "Metal": return GunSurface.Get(GunSurface.Kind.Steel, new Color(0.24f, 0.245f, 0.255f), 0.85f, 0.6f);
                 case "Polymer":
-                    return s.pattern != SkinPattern.Solid ? PatternMat(s, true)
-                        : GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.1f, 0.102f, 0.11f), 0.02f, 0.3f);
-                // Default skin = real-world black finish; other skins recolour the receiver / slide.
+                    if (s.pattern != SkinPattern.Solid) return PatternMat(s, true);
+                    return GunSurface.Get(GunSurface.Kind.Polymer, s.id == "standard" ? Factory(gid).polymer : new Color(0.1f, 0.102f, 0.11f), 0.02f, 0.3f);
+                // Default skin = the gun's real-world factory colours; other skins recolour the receiver / slide.
                 case "Accent":
-                    if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.14f, 0.142f, 0.15f), 0.4f, 0.5f);
+                    if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, Factory(gid).accent, 0.35f, 0.5f);
                     return s.pattern != SkinPattern.Solid ? PatternMat(s, false) : GunSurface.Get(GunSurface.Kind.Finish, s.body, 0.3f, 0.48f);
-                case "Glove": return Mats.Lit(new Color(0.1f, 0.1f, 0.105f), 0f, 0.18f);
+                // Tactical gloves: textured fabric, darker hard knuckle guard and wrist strap.
+                case "Glove": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.2f, 0.19f, 0.17f), 0f, 0.15f);
+                case "GlovePad": return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.07f, 0.07f, 0.075f), 0.05f, 0.35f);
+                // Imported models (GLB): their own painted texture from Resources/GunTex.
+                case "Tex": return TexMat(gid);
                 case "Sleeve": return Mats.Lit(new Color(0.27f, 0.29f, 0.22f), 0f, 0.1f);
                 case "Glass": return Mats.Alpha(new Color(0.35f, 0.75f, 0.9f, 0.28f));
                 case "Emit": return Mats.Glow(new Color(1f, 0.1f, 0.08f), 4f);
@@ -209,6 +214,31 @@ namespace Aronex
                 case "Watch": return Mats.Lit(new Color(0.06f, 0.06f, 0.065f), 0.2f, 0.45f);
                 default: return Mats.Lit(new Color(0.15f, 0.15f, 0.16f), 0.3f, 0.4f);
             }
+        }
+
+        /// <summary>Real factory finishes, so each gun looks like a different real gun out of the box.</summary>
+        static (Color accent, Color polymer) Factory(string gid)
+        {
+            switch (gid)
+            {
+                case "p9":  return (new Color(0.09f, 0.09f, 0.095f), new Color(0.42f, 0.34f, 0.23f));   // black slide, tan (FDE) frame
+                case "vx9": return (new Color(0.30f, 0.31f, 0.33f), new Color(0.075f, 0.077f, 0.08f));  // tungsten grey, black polymer
+                case "ar7": return (new Color(0.45f, 0.37f, 0.25f), new Color(0.07f, 0.072f, 0.075f));  // FDE receiver, black furniture
+                case "b12": return (new Color(0.08f, 0.08f, 0.085f), new Color(0.27f, 0.29f, 0.19f));   // black steel, olive stock
+                case "ls":  return (new Color(0.25f, 0.27f, 0.20f), new Color(0.11f, 0.11f, 0.105f));   // OD green, charcoal
+                default:    return (new Color(0.14f, 0.142f, 0.15f), new Color(0.1f, 0.102f, 0.11f));
+            }
+        }
+
+        static Material TexMat(string gid)
+        {
+            string key = "tex_" + gid;
+            if (patternMats.TryGetValue(key, out var m) && m != null) return m;
+            m = new Material(Mats.Lit(Color.white, 0.45f, 0.5f));
+            m.mainTexture = Resources.Load<Texture2D>("GunTex/" + gid);
+            m.color = Color.white;
+            patternMats[key] = m;
+            return m;
         }
 
         static readonly Dictionary<string, Material> patternMats = new Dictionary<string, Material>();
@@ -961,6 +991,11 @@ namespace Aronex
                         target = Vector3.Lerp(grab, rackPt, Window(p, 0.7f, 0.78f)) + Vector3.back * 0.05f * Window(p, 0.79f, 0.83f);
                     }
                     else target = Vector3.Lerp(grab, handLBase, Window(p, 0.7f, 1f));
+                }
+                if (act == Act.Reload && mag == null)
+                {
+                    // Revolver: support hand drops away to load the cylinder, then comes back.
+                    target = Vector3.Lerp(handLBase, handLBase + new Vector3(-0.05f, -0.07f, -0.04f), Window(p, 0.05f, 0.25f) * (1f - Window(p, 0.75f, 0.95f)));
                 }
                 if (act == Act.Shells && loadPort != null)
                 {

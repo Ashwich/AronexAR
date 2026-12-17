@@ -35,6 +35,11 @@ namespace Aronex
                             reload = 0.55f, shellReload = true, spreadHip = 6.5f, spreadAds = 4.5f, kick = 8f, range = 25f },
             new WeaponDef { id = "ls",  name = "LONGSHOT .308", kind = "SNIPER",   sound = "gun_sniper",  price = 250, damage = 150f, interval = 1.25f, mode = FireMode.Bolt, mag = 5, reload = 2.9f,
                             spreadHip = 5f, spreadAds = 0.02f, kick = 9f, scope = true, range = 120f, hipOffset = new Vector3(0.03f, -0.035f, 0.15f) },
+            // Revolvers from the user's own models (Tools/blender/glb): big damage, six rounds.
+            new WeaponDef { id = "kr",  name = "KRAKEN .44",    kind = "REVOLVER", sound = "gun_pistol",  price = 120, damage = 60f, interval = 0.42f, mode = FireMode.Semi, mag = 6, reload = 2.4f,
+                            spreadHip = 1.6f, spreadAds = 0.3f, kick = 6f, hipYaw = -5f, hipOffset = new Vector3(0.01f, -0.005f, 0f) },
+            new WeaponDef { id = "ch",  name = "CHRONO .45",    kind = "REVOLVER", sound = "gun_pistol",  price = 180, damage = 72f, interval = 0.38f, mode = FireMode.Semi, mag = 6, reload = 2.2f,
+                            spreadHip = 1.5f, spreadAds = 0.25f, kick = 6.5f, hipYaw = -5f, hipOffset = new Vector3(0.01f, -0.005f, 0f) },
         };
 
         public static WeaponDef Get(string id)

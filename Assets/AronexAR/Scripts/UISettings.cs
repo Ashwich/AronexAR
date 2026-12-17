@@ -168,6 +168,7 @@ namespace Aronex
                 permBody.text = "This phone does not support ARKit / ARCore, so enemies cannot be placed in your room.\nYou can still look around with the gyroscope and play on a virtual floor.";
                 permAction.gameObject.SetActive(false);
             }
+            permBody.text += "\n\n<size=20>" + ARRig.I.ARStatus + "</size>";
         }
 
         class PermissionWatcher : MonoBehaviour

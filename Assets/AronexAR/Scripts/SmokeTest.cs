@@ -175,7 +175,7 @@ namespace Aronex
             Shot("05_p9_fire");
             pw.ReleaseFire();
 
-            foreach (var id in new[] { "ar7", "vx9", "b12", "ls" })
+            foreach (var id in new[] { "ar7", "vx9", "b12", "ls", "kr", "ch" })
             {
                 Step("gun " + id);
                 var def = Weapons.Get(id);
