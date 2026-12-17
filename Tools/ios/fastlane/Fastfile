@@ -1,5 +1,6 @@
 # Builds the Unity-exported Xcode project (../../Builds/iOS) and uploads it to TestFlight.
-# Signing is automatic: Xcode creates the certificate and profile with the App Store Connect API key.
+# Signing is automatic: Xcode creates the certificate and profile with the App Store Connect API key
+# (passed to xcodebuild with -authenticationKey*, because the CI Mac has no Apple account signed in).
 default_platform(:ios)
 
 platform :ios do
@@ -10,9 +11,13 @@ platform :ios do
       key_content: ENV["ASC_KEY_P8"],
       in_house: false
     )
-    project = File.expand_path("../../../Builds/iOS/Unity-iPhone.xcodeproj", __dir__)
+    key_path = File.expand_path("AuthKey_#{ENV['ASC_KEY_ID']}.p8", Dir.tmpdir)
+    File.write(key_path, ENV["ASC_KEY_P8"])
+    auth = "-allowProvisioningUpdates -authenticationKeyPath #{key_path} " \
+           "-authenticationKeyID #{ENV['ASC_KEY_ID']} -authenticationKeyIssuerID #{ENV['ASC_ISSUER_ID']}"
 
-    increment_build_number(xcodeproj: project, build_number: ENV["BUILD_NUMBER"] || "1")
+    project = File.expand_path("../../../Builds/iOS/Unity-iPhone.xcodeproj", __dir__)
+    # The build number is already set by AronexSetup.BuildiOS from BUILD_NUMBER.
     update_code_signing_settings(
       path: project,
       use_automatic_signing: true,
@@ -24,9 +29,13 @@ platform :ios do
       scheme: "Unity-iPhone",
       configuration: "Release",
       export_method: "app-store",
-      xcargs: "-allowProvisioningUpdates DEVELOPMENT_TEAM=#{ENV['APPLE_TEAM_ID']}",
+      xcargs: "#{auth} DEVELOPMENT_TEAM=#{ENV['APPLE_TEAM_ID']}",
+      export_xcargs: auth,
+      export_options: { signingStyle: "automatic", teamID: ENV["APPLE_TEAM_ID"] },
       output_directory: File.expand_path("../../../Builds/ipa", __dir__)
     )
     upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+  ensure
+    File.delete(key_path) if key_path && File.exist?(key_path)
   end
 end

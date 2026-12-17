@@ -4,7 +4,7 @@
 # Secrets needed (Settings > Secrets and variables > Actions):
 #   UNITY_LICENSE / UNITY_EMAIL / UNITY_PASSWORD     - your Unity account (Personal licence is fine)
 #   APPLE_TEAM_ID                                    - 10-character Apple Developer team id
-#   ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8          - App Store Connect API key (App Manager role); P8 as plain text
+#   ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8          - App Store Connect API key (Admin role, so CI can create signing certificates); P8 as plain text
 name: iOS TestFlight
 
 on:
@@ -15,6 +15,11 @@ jobs:
     name: Unity -> Xcode project
     runs-on: ubuntu-latest
     steps:
+      - name: Free disk space (Unity iOS image is large)
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          large-packages: false
       - uses: actions/checkout@v4
         with:
           lfs: true
@@ -50,6 +55,9 @@ jobs:
         with:
           name: xcode-project
           path: Builds/iOS
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
       - name: Build, sign and upload
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
