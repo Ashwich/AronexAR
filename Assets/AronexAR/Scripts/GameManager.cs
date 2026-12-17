@@ -73,9 +73,8 @@ namespace Aronex
         {
             var cam = ARRig.I.Cam.transform;
             Vector3 dir = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward;
-            Vector3 p = cam.position + dir * (urgent ? Random.Range(4f, 7f) : Random.Range(5f, 12f));
-            p.y = FloorY;
-            return p;
+            return urgent ? World.OpenPoint(cam.position, dir, 3f, 6f, FloorY, 180f)
+                          : World.OpenPoint(cam.position, dir, 4f, 9f, FloorY, 180f);
         }
 
         /// <summary>Distance from the player to the nearest enemy, in metres (or -1).</summary>
@@ -174,14 +173,12 @@ namespace Aronex
         /// <summary>A point on the floor in front of the player (within +/- arc degrees).</summary>
         Vector3 SpawnPoint(float minDist, float maxDist, float arc)
         {
+            // Somewhere in front of the player that they can actually see: never behind a real wall or in furniture.
             var cam = ARRig.I.Cam.transform;
             Vector3 fwd = cam.forward; fwd.y = 0f;
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-            fwd.Normalize();
-            Vector3 dir = Quaternion.Euler(0f, Random.Range(-arc, arc), 0f) * fwd;
-            Vector3 p = cam.position + dir * Random.Range(minDist, maxDist);
-            p.y = FloorY;
-            return p;
+            fwd = Quaternion.Euler(0f, Random.Range(-arc, arc), 0f) * fwd.normalized;
+            return World.OpenPoint(cam.position, fwd, minDist, maxDist, FloorY, arc);
         }
 
         void SpawnZombie(int index)
@@ -194,7 +191,7 @@ namespace Aronex
 
         void SpawnDrone()
         {
-            var p = SpawnPoint(6f, 9f, 80f);
+            var p = SpawnPoint(4.5f, 7.5f, 80f);
             p.y = FloorY + Random.Range(1.8f, 2.6f);
             Drone.Spawn(p, Wave);
         }

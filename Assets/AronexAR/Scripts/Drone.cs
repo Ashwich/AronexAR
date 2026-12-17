@@ -18,7 +18,7 @@ namespace Aronex
         float retargetT, attackT, chargeT = -1f, seed, maxSpeed, leaveT;
         int wave;
         // Real-world limits: drones patrol a zone around where they appeared and can't out-fly a running person.
-        public const float Leash = 18f, Track = 20f, FireRange = 9f, GiveUpTime = 8f;
+        public const float Leash = 10f, Track = 12f, FireRange = 8f, GiveUpTime = 8f;
 
         public static Drone Spawn(Vector3 pos, int wave)
         {
@@ -38,7 +38,7 @@ namespace Aronex
             CoinChance = 0.3f;
             AmmoChance = 0.25f;
             TrackRange = Track;
-            maxSpeed = Mathf.Min(1.8f + w * 0.08f, 2.8f);   // m/s; a jogging player is ~3
+            maxSpeed = Mathf.Min(1.0f + w * 0.05f, 1.5f);   // m/s; slower than a walking player (~1.4) until late waves
             seed = Random.value * 10f;
             Build();
             Register();
@@ -120,6 +120,9 @@ namespace Aronex
             Vector3 off = target - Home; off.y = 0f;
             if (off.magnitude > Leash) target = Home + off.normalized * Leash + Vector3.up * (target.y - Home.y);
             target.y = Mathf.Max(GameManager.I.FloorY + 0.9f, p.y + Random.Range(-0.4f, 0.8f));
+            // Stay on the player's side of any wall (in the open, where it can see and be seen).
+            if (World.Blocked(p, target, out var wallHit))
+                target = wallHit.point - (target - p).normalized * 0.6f;
             retargetT = Random.Range(1.8f, 3.5f);
         }
 
@@ -161,7 +164,12 @@ namespace Aronex
             bool charging = chargeT >= 0f;
             Vector3 goal = target + Vector3.up * (Mathf.Sin(t * 2f) * 0.08f);
             float cap = maxSpeed * (charging ? 0.3f : Lost ? 0.6f : 1f);
-            transform.position = Vector3.SmoothDamp(transform.position, goal, ref vel, 1.0f, cap, dt);
+            Vector3 was = transform.position;
+            Vector3 next = Vector3.SmoothDamp(was, goal, ref vel, 1.0f, cap, dt);
+            // Fly around walls, never through them.
+            Vector3 slid = World.Slide(was, next - was, 0.25f, 0f);
+            if ((slid - next).sqrMagnitude > 1e-6f) vel = (slid - was) / Mathf.Max(dt, 1e-4f);
+            transform.position = slid;
 
             // Face the player and bank into the direction of travel.
             Vector3 toP = Player.position - transform.position;
@@ -189,7 +197,7 @@ namespace Aronex
             else
             {
                 attackT -= dt;
-                if (attackT <= 0f && !Lost && toP.magnitude < FireRange)
+                if (attackT <= 0f && !Lost && CanSee && toP.magnitude < FireRange)
                 {
                     chargeT = 0f;
                     Sfx.PlayAt("charge", transform.position, 0.7f);

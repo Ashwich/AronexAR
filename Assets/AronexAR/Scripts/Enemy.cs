@@ -39,17 +39,26 @@ namespace Aronex
         protected void UpdateAwareness(float dt)
         {
             float dist = Distance;
+            // A real wall or table between us hides the player (checked a few times a second).
+            losT -= dt;
+            if (losT <= 0f) { losT = 0.2f; CanSee = !World.Blocked(Center, Player.position); }
+            hiddenFor = CanSee ? 0f : hiddenFor + dt;
             if (!Lost)
             {
-                lastSeen = Player.position;
-                if (dist > TrackRange) { Lost = true; lostFor = 0f; OnLostPlayer(); }
+                if (CanSee) lastSeen = Player.position;
+                // Out of range, or out of sight for a moment (they keep heading to where they last saw you).
+                if (dist > TrackRange || hiddenFor > 1.5f) { Lost = true; lostFor = 0f; OnLostPlayer(); }
             }
             else
             {
                 lostFor += dt;
-                if (dist < TrackRange * 0.85f) { Lost = false; OnFoundPlayer(); }
+                if (CanSee && dist < TrackRange * 0.85f) { Lost = false; OnFoundPlayer(); }
             }
         }
+
+        /// <summary>True when no wall is between this enemy and the player.</summary>
+        public bool CanSee { get; private set; } = true;
+        float losT, hiddenFor;
 
         protected virtual void OnLostPlayer() { }
         protected virtual void OnFoundPlayer() { }

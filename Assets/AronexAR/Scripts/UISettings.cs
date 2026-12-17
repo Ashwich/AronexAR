@@ -1,0 +1,186 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Aronex
+{
+    /// <summary>Settings screen, in-game pause menu, and the "camera access needed" screen.</summary>
+    public partial class UIManager
+    {
+        GameObject settingsScreen, pauseRoot, permRoot;
+        Text soundValue, swayValue, camValue, pauseSound, pauseSway, permTitle, permBody;
+        Button permAction;
+        bool permDismissed;
+
+        // ---------------- settings ----------------
+
+        void BuildSettings()
+        {
+            settingsScreen = MakeScreen("Settings");
+            var bgr = Raw(settingsScreen.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 0.97f), new Color(0.03f, 0.14f, 0.2f, 0.95f)), Color.white, true);
+            Stretch(bgr.rectTransform);
+            var title = Txt(settingsScreen.transform, "SETTINGS", 72, Color.white, TextAnchor.MiddleLeft);
+            title.fontStyle = FontStyle.BoldAndItalic;
+            Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(190f, -80f), new Vector2(800f, 100f), new Vector2(0f, 0.5f));
+            FlatBtn(settingsScreen.transform, "<", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0f, 1f), new Vector2(100f, -80f), new Vector2(90f, 80f), 40, ShowMenu);
+
+            float y = 330f;
+            soundValue = SettingRow("SOUND", "Game sounds and music", ref y, "", () => { Settings.Sound = !Settings.Sound; RefreshSettings(); });
+            swayValue = SettingRow("GUN SWAY", "How much the gun and hands follow your hand movement", ref y, "",
+                () => { Settings.Sway = Settings.SwayValues[(Settings.SwayIndex + 1) % Settings.SwayValues.Length]; RefreshSettings(); });
+            camValue = SettingRow("CAMERA ACCESS", "AR needs the camera. If you said no, allow it in your phone's settings", ref y, "",
+                ARRig.OpenAppSettings);
+            SettingRow("BUTTON LAYOUT", "Move and resize the FIRE, AIM and other buttons", ref y, "EDIT", ShowEditor);
+            SettingRow("NEARBY DEVICES", "Multiplayer needs Local Network access (iPhone) or Wi-Fi", ref y, "OPEN", ARRig.OpenAppSettings);
+
+            var ver = Txt(settingsScreen.transform, "Aronex AR  v" + Application.version, 20, Dim40, TextAnchor.MiddleCenter, FontStyle.Normal);
+            Place(ver.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(800f, 30f));
+        }
+
+        /// <summary>One settings row: name, help text and a button on the right. Returns the button's label.</summary>
+        Text SettingRow(string name, string help, ref float y, string button, System.Action onClick)
+        {
+            var row = Card(settingsScreen.transform, "Row_" + name, Palette.Cyan, 0.35f);
+            Place(row.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, y), new Vector2(1400f, 120f));
+            var n = Txt(row.transform, name, 36, Color.white, TextAnchor.MiddleLeft);
+            Place(n.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, 18f), new Vector2(800f, 48f), new Vector2(0f, 0.5f));
+            var h = Txt(row.transform, help, 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Place(h.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, -26f), new Vector2(950f, 34f), new Vector2(0f, 0.5f));
+            var b = FlatBtn(row.transform, button, new Color(1f, 1f, 1f, 0.12f), Color.white, new Vector2(1f, 0.5f), new Vector2(-170f, 0f), new Vector2(280f, 76f), 28, onClick);
+            y -= 140f;
+            return b.GetComponentInChildren<Text>();
+        }
+
+        public void ShowSettings()
+        {
+            ShowOnly(settingsScreen);
+            RefreshSettings();
+        }
+
+        void RefreshSettings()
+        {
+            soundValue.text = Settings.Sound ? "ON" : "OFF";
+            soundValue.color = Settings.Sound ? Palette.Lime : Dim60;
+            swayValue.text = Settings.SwayNames[Settings.SwayIndex];
+            bool denied = ARRig.I != null && ARRig.I.CameraDenied;
+            camValue.text = denied ? "ALLOW  >" : "ALLOWED";
+            camValue.color = denied ? Palette.Gold : Palette.Lime;
+            if (pauseSound != null)
+            {
+                pauseSound.text = "SOUND: " + (Settings.Sound ? "ON" : "OFF");
+                pauseSway.text = "SWAY: " + Settings.SwayNames[Settings.SwayIndex];
+            }
+        }
+
+        // ---------------- pause ----------------
+
+        void BuildPause()
+        {
+            pauseRoot = NewRect("Pause", root).gameObject;
+            Stretch((RectTransform)pauseRoot.transform);
+            var dim = Img(pauseRoot.transform, "Dim", new Color(0.01f, 0.02f, 0.05f, 0.7f), true);
+            Stretch(dim.rectTransform);
+            var card = Card(pauseRoot.transform, "Card", Palette.Cyan, 0.6f);
+            Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 620f));
+            var t = Txt(card.transform, "PAUSED", 72, Color.white, TextAnchor.MiddleLeft);
+            t.fontStyle = FontStyle.BoldAndItalic;
+            Place(t.rectTransform, new Vector2(0f, 1f), new Vector2(50f, -80f), new Vector2(500f, 90f), new Vector2(0f, 0.5f));
+
+            FlatBtn(card.transform, "RESUME", Palette.Lime, new Color(0.02f, 0.05f, 0.03f), new Vector2(0f, 1f), new Vector2(260f, -220f), new Vector2(420f, 100f), 38, ClosePause);
+            FlatBtn(card.transform, "LEAVE GAME", new Color(1f, 1f, 1f, 0.1f), Palette.Red, new Vector2(0f, 1f), new Vector2(260f, -340f), new Vector2(420f, 90f), 30,
+                () => { ClosePause(); GameManager.I.Quit(); });
+
+            FlatBtn(card.transform, "RECENTER GUN", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(1f, 1f), new Vector2(-280f, -200f), new Vector2(440f, 84f), 28,
+                () => { if (PlayerWeapon.I != null) PlayerWeapon.I.Recenter(); });
+            pauseSound = FlatBtn(card.transform, "SOUND", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(1f, 1f), new Vector2(-280f, -300f), new Vector2(440f, 84f), 28,
+                () => { Settings.Sound = !Settings.Sound; RefreshSettings(); }).GetComponentInChildren<Text>();
+            pauseSway = FlatBtn(card.transform, "SWAY", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(1f, 1f), new Vector2(-280f, -400f), new Vector2(440f, 84f), 28,
+                () => { Settings.Sway = Settings.SwayValues[(Settings.SwayIndex + 1) % Settings.SwayValues.Length]; RefreshSettings(); }).GetComponentInChildren<Text>();
+            var tip = Txt(card.transform, "Hide behind real walls: enemies lose sight of you and their shots hit the wall.", 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Place(tip.rectTransform, new Vector2(0f, 0f), new Vector2(50f, 60f), new Vector2(1000f, 40f), new Vector2(0f, 0.5f));
+            pauseRoot.SetActive(false);
+        }
+
+        public void OpenPause()
+        {
+            if (pauseRoot == null) return;
+            pauseRoot.SetActive(true);
+            pauseRoot.transform.SetAsLastSibling();
+            RefreshSettings();
+            // Solo games freeze while paused; a multiplayer match keeps running for everyone else.
+            if (GameManager.I.Mode != GameMode.Multiplayer) Time.timeScale = 0f;
+        }
+
+        public void ClosePause()
+        {
+            if (pauseRoot == null) return;
+            pauseRoot.SetActive(false);
+            Time.timeScale = 1f;
+        }
+
+        // ---------------- camera permission ----------------
+
+        void BuildPermission()
+        {
+            permRoot = NewRect("Permission", root).gameObject;
+            Stretch((RectTransform)permRoot.transform);
+            var bgr = Raw(permRoot.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 0.98f), new Color(0.12f, 0.04f, 0.08f, 0.97f)), Color.white, true);
+            Stretch(bgr.rectTransform);
+            var icon = Img(permRoot.transform, "Icon", Palette.Gold);
+            icon.sprite = ring;
+            Place(icon.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 250f), new Vector2(150f, 150f));
+            var excl = Txt(icon.transform, "!", 96, Palette.Gold);
+            Stretch(excl.rectTransform);
+            permTitle = Txt(permRoot.transform, "CAMERA ACCESS NEEDED", 64, Color.white);
+            permTitle.fontStyle = FontStyle.BoldAndItalic;
+            Place(permTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 100f), new Vector2(1600f, 90f));
+            permBody = Txt(permRoot.transform, "", 30, Dim60, TextAnchor.UpperCenter, FontStyle.Normal);
+            Place(permBody.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(1400f, 160f), new Vector2(0.5f, 1f));
+            permAction = FlatBtn(permRoot.transform, "OPEN SETTINGS", Palette.Gold, Color.black, new Vector2(0.5f, 0.5f), new Vector2(-230f, -250f), new Vector2(420f, 100f), 34, ARRig.OpenAppSettings);
+            FlatBtn(permRoot.transform, "CONTINUE ANYWAY", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0.5f, 0.5f), new Vector2(230f, -250f), new Vector2(420f, 100f), 30,
+                () => { permDismissed = true; permRoot.SetActive(false); });
+            permRoot.SetActive(false);
+            root.gameObject.AddComponent<PermissionWatcher>().ui = this;
+        }
+
+        /// <summary>Shows the permission screen while the camera is blocked or AR is missing.</summary>
+        void UpdatePermission()
+        {
+            if (permRoot == null || ARRig.I == null || !ARRig.I.Ready) return;
+            bool denied = ARRig.I.CameraDenied, unsupported = ARRig.I.ARUnsupported;
+            bool show = (denied || unsupported) && !permDismissed;
+            if (show != permRoot.activeSelf)
+            {
+                permRoot.SetActive(show);
+                if (show) permRoot.transform.SetAsLastSibling();
+            }
+            if (!show) return;
+            if (denied)
+            {
+                permTitle.text = "CAMERA ACCESS NEEDED";
+                permBody.text = Application.platform == RuntimePlatform.IPhonePlayer
+                    ? "Aronex AR shows enemies in your real room through the camera.\nTap OPEN SETTINGS, turn on <b>Camera</b>, then come back to the game."
+                    : "Aronex AR shows enemies in your real room through the camera.\nTap OPEN SETTINGS, then Permissions > Camera > Allow, and come back.";
+                permAction.gameObject.SetActive(true);
+            }
+            else
+            {
+                permTitle.text = "AR NOT AVAILABLE";
+                permBody.text = "This phone does not support ARKit / ARCore, so enemies cannot be placed in your room.\nYou can still look around with the gyroscope and play on a virtual floor.";
+                permAction.gameObject.SetActive(false);
+            }
+        }
+
+        class PermissionWatcher : MonoBehaviour
+        {
+            public UIManager ui;
+            float t;
+            void Update()
+            {
+                t -= Time.unscaledDeltaTime;
+                if (t > 0f) return;
+                t = 0.5f;
+                ui.UpdatePermission();
+            }
+        }
+    }
+}

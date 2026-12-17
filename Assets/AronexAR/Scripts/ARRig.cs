@@ -3,6 +3,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
+#if UNITY_ANDROID
+using UnityEngine.Android;
+#endif
 
 namespace Aronex
 {
@@ -20,6 +23,11 @@ namespace Aronex
         public bool Ready { get; private set; }
         public bool HasFloor { get; private set; }
         public float ScanTime { get; private set; }
+        /// <summary>The player said no to the camera (iOS never asks twice: they must allow it in Settings).</summary>
+        public bool CameraDenied { get; private set; }
+        /// <summary>This phone cannot run AR (no ARCore / ARKit).</summary>
+        public bool ARUnsupported { get; private set; }
+        static bool Mobile => Application.isMobilePlatform && !Application.isEditor;
 
         ARPlaneManager planes;
         ARCameraBackground background;
@@ -62,14 +70,21 @@ namespace Aronex
 
         IEnumerator Start()
         {
+            // Ask for the camera ourselves, so a "no" can be detected and explained (with a Settings button).
+            if (Mobile) yield return RequestCamera();
+
             if (ARSession.state == ARSessionState.None || ARSession.state == ARSessionState.CheckingAvailability)
                 yield return ARSession.CheckAvailability();
 
-            Desktop = ARSession.state == ARSessionState.Unsupported || FindAnyObjectByType<ARSession>() == null;
+            bool unsupported = ARSession.state == ARSessionState.Unsupported || FindAnyObjectByType<ARSession>() == null;
+            // On a phone, never fall back silently to the PC test mode: say what is wrong instead.
+            ARUnsupported = Mobile && unsupported;
+            Desktop = unsupported;
             SetupLighting();
             if (Desktop) SetupDesktop();
             else if (camManager != null)
             {
+                EnableOcclusion();
                 // Match virtual lighting (guns, zombies) to the real room brightness.
                 camManager.requestedLightEstimation = LightEstimation.AmbientIntensity | LightEstimation.AmbientColor;
                 camManager.frameReceived += OnCameraFrame;
@@ -98,6 +113,82 @@ namespace Aronex
             probe.size = new Vector3(1000f, 1000f, 1000f);
             probe.intensity = 1f;
             probe.RenderProbe();
+        }
+
+        IEnumerator RequestCamera()
+        {
+#if UNITY_ANDROID
+            if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
+            {
+                bool done = false;
+                var cb = new PermissionCallbacks();
+                cb.PermissionGranted += _ => done = true;
+                cb.PermissionDenied += _ => done = true;
+                cb.PermissionDeniedAndDontAskAgain += _ => done = true;
+                Permission.RequestUserPermission(Permission.Camera, cb);
+                float t = 0f;
+                while (!done && t < 60f) { t += Time.unscaledDeltaTime; yield return null; }
+            }
+            CameraDenied = !Permission.HasUserAuthorizedPermission(Permission.Camera);
+#elif UNITY_IOS
+            if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
+                yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
+            CameraDenied = !Application.HasUserAuthorization(UserAuthorization.WebCam);
+#endif
+            if (CameraDenied) Debug.LogWarning("[Aronex] Camera permission denied.");
+            yield break;
+        }
+
+        /// <summary>Back from the Settings app: if the camera is now allowed, start AR again.</summary>
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus || !Mobile || !CameraDenied) return;
+#if UNITY_ANDROID
+            bool ok = Permission.HasUserAuthorizedPermission(Permission.Camera);
+#elif UNITY_IOS
+            bool ok = Application.HasUserAuthorization(UserAuthorization.WebCam);
+#else
+            bool ok = true;
+#endif
+            if (!ok) return;
+            CameraDenied = false;
+            var session = FindAnyObjectByType<ARSession>();
+            if (session != null) { session.enabled = false; session.enabled = true; session.Reset(); }
+            if (UIManager.I != null) UIManager.I.RefreshMenu();
+        }
+
+        /// <summary>Opens this app's page in the phone's Settings (camera, local network permissions).</summary>
+        public static void OpenAppSettings()
+        {
+#if UNITY_IOS && !UNITY_EDITOR
+            Application.OpenURL("app-settings:");
+#elif UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var uriClass = new AndroidJavaClass("android.net.Uri");
+                using var uri = uriClass.CallStatic<AndroidJavaObject>("fromParts", "package", Application.identifier, null);
+                using var intent = new AndroidJavaObject("android.content.Intent", "android.settings.APPLICATION_DETAILS_SETTINGS", uri);
+                intent.Call<AndroidJavaObject>("addFlags", 0x10000000);
+                activity.Call("startActivity", intent);
+            }
+            catch (System.Exception e) { Debug.LogWarning("[Aronex] Could not open settings: " + e.Message); }
+#endif
+        }
+
+        /// <summary>
+        /// Real objects hide virtual ones (a zombie walking behind your sofa disappears behind it) on phones with
+        /// depth: LiDAR iPhones/iPads and ARCore Depth phones. Elsewhere this does nothing.
+        /// </summary>
+        void EnableOcclusion()
+        {
+            var occ = Cam.GetComponent<AROcclusionManager>();
+            if (occ == null) occ = Cam.gameObject.AddComponent<AROcclusionManager>();
+            occ.requestedEnvironmentDepthMode = EnvironmentDepthMode.Fastest;
+            occ.requestedOcclusionPreferenceMode = OcclusionPreferenceMode.PreferEnvironmentOcclusion;
+            occ.requestedHumanStencilMode = HumanSegmentationStencilMode.Disabled;
+            occ.requestedHumanDepthMode = HumanSegmentationDepthMode.Disabled;
         }
 
         void OnCameraFrame(ARCameraFrameEventArgs args)
@@ -162,6 +253,14 @@ namespace Aronex
 
         void DesktopControls()
         {
+            if (Mobile && SystemInfo.supportsGyroscope)
+            {
+                // Phone without AR: at least look around with the gyroscope.
+                if (!Input.gyro.enabled) Input.gyro.enabled = true;
+                var q = Input.gyro.attitude;
+                Cam.transform.localRotation = Quaternion.Euler(90f, 0f, 0f) * new Quaternion(q.x, q.y, -q.z, -q.w);
+                return;
+            }
             var m = Mouse.current;
             var k = Keyboard.current;
             if (m != null && m.rightButton.isPressed)

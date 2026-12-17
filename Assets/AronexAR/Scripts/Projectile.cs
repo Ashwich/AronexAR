@@ -49,7 +49,16 @@ namespace Aronex
             if (GameManager.I.State != GameState.Playing) { Destroy(gameObject); return; }
             float dt = Time.deltaTime;
             life += dt;
+            Vector3 was = transform.position;
             transform.position += dir * (speed * dt);
+            // Real walls and tables stop drone shots.
+            if (World.Blocked(was, transform.position, out var wall))
+            {
+                VFX.Impact(wall.point, wall.normal);
+                VFX.Burst(wall.point, Palette.Orange, 10, 1.5f, 0.04f, 0.4f, radius: 0.02f);
+                Destroy(gameObject);
+                return;
+            }
 
             var cam = ARRig.I.Cam.transform.position;
             if ((transform.position - cam).sqrMagnitude < 0.3f * 0.3f)

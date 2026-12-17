@@ -18,9 +18,10 @@ namespace Aronex
         float speed, damage = 12f, scale = 1f;
         float phase, riseT, attackT, hitTilt, groanT, seed, stamina = 1f, burrowT;
         bool tired;
-        // Real-world walking speeds (m/s). A person walks ~1.4 and jogs ~3: walkers and brutes can be out-walked,
-        // runners sprint at ~2.2 in bursts and then tire, so running away works if you keep going.
-        public const float WalkerTrack = 14f, RunnerTrack = 20f, BruteTrack = 11f, SearchTime = 6f;
+        // Real-world speeds (m/s). A person walks ~1.4: walkers (0.4-0.8) and brutes (0.38) are easy to out-walk,
+        // runners jog at ~1.2-1.45 in bursts and then tire to 0.55, so walking briskly away always works.
+        // They follow you for this many metres (or until a wall hides you), search 6 s, then give up.
+        public const float WalkerTrack = 10f, RunnerTrack = 14f, BruteTrack = 8f, SearchTime = 6f;
         bool struck;
         Transform hips, torso, head, armL, armR, legL, legR;
         readonly List<GameObject> parts = new List<GameObject>();
@@ -41,19 +42,19 @@ namespace Aronex
             switch (k)
             {
                 case ZombieKind.Runner:
-                    MaxHP = 50f + wave * 4f; speed = Mathf.Min(1.8f + wave * 0.03f, 2.3f); scale = 0.9f; Points = 120; XP = 6; damage = 8f;
+                    MaxHP = 50f + wave * 4f; speed = Mathf.Min(1.15f + wave * 0.02f, 1.45f); scale = 0.9f; Points = 120; XP = 6; damage = 8f;
                     CoinChance = 0.15f; AmmoChance = 0.12f; TrackRange = RunnerTrack;
                     break;
                 case ZombieKind.Brute:
-                    MaxHP = 260f + wave * 20f; speed = 0.45f; scale = 1.35f; Points = 300; XP = 15; damage = 22f;
+                    MaxHP = 260f + wave * 20f; speed = 0.38f; scale = 1.35f; Points = 300; XP = 15; damage = 22f;
                     CoinChance = 0.6f; CoinMax = 2; AmmoChance = 0.5f; TrackRange = BruteTrack;
                     break;
                 default:
-                    MaxHP = 75f + wave * 5f; speed = Mathf.Min(Random.Range(0.5f, 0.7f) + wave * 0.02f, 1.0f); scale = Random.Range(0.95f, 1.05f);
+                    MaxHP = 75f + wave * 5f; speed = Mathf.Min(Random.Range(0.4f, 0.55f) + wave * 0.015f, 0.8f); scale = Random.Range(0.95f, 1.05f);
                     Points = 100; XP = 5; CoinChance = 0.12f; AmmoChance = 0.15f; TrackRange = WalkerTrack;
                     break;
             }
-            speed = Mathf.Min(speed, 2.2f);
+            speed = Mathf.Min(speed, 1.45f);   // a walking person (~1.4 m/s) can always get away
             BuildBody();
             Register();
 
@@ -301,7 +302,7 @@ namespace Aronex
         {
             var to = FlatToPlayer();
             float dist = to.magnitude;
-            if (dist < 0.75f * scale)
+            if (dist < 0.75f * scale && CanSee)
             {
                 state = State.Attacking;
                 attackT = 0f;
@@ -327,11 +328,11 @@ namespace Aronex
                 stamina = Mathf.Clamp01(stamina + (tired ? dt / 2.5f : -dt / 4f));
                 if (stamina <= 0f) tired = true;
                 if (tired && stamina >= 1f) tired = false;
-                if (tired) v = 0.8f;
+                if (tired) v = 0.55f;
             }
-            var pos = transform.position + (transform.forward * v + sep * 2f) * dt;
+            var pos = World.Slide(transform.position, (transform.forward * v + sep * 2f) * dt, 0.22f * scale, 0.9f * scale);
             pos.y = GameManager.I.FloorY;
-            transform.position = pos;
+            transform.position = World.Depenetrate(pos, 0.22f * scale, 0.9f * scale);
 
             phase += dt * v * (kind == ZombieKind.Runner ? 7f : 5.5f);
             WalkPose(t, 0f);
@@ -361,7 +362,7 @@ namespace Aronex
             if (d > 0.5f)
             {
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to / d), dt * 90f);
-                var pos = transform.position + transform.forward * Mathf.Min(speed, 0.6f) * 0.7f * dt;
+                var pos = World.Slide(transform.position, transform.forward * Mathf.Min(speed, 0.6f) * 0.7f * dt, 0.22f * scale, 0.9f * scale);
                 pos.y = GameManager.I.FloorY;
                 transform.position = pos;
                 phase += dt * 3f;

@@ -3,82 +3,127 @@ using UnityEngine.UI;
 
 namespace Aronex
 {
-    /// <summary>Armory: buy guns with coins, equip guns and skins, with a rotating 3D preview of the gun.</summary>
+    /// <summary>
+    /// Armory: a big rotating 3D preview of any gun (owned or not) in any skin (unlocked or not), its stats,
+    /// one main action (buy / equip), and a scrolling strip of rarity cards rendered from the real models.
+    /// Tabs: GUNS, UPGRADES, SKINS.
+    /// </summary>
     public partial class UIManager
     {
         const int PreviewLayer = 29;
         static readonly Vector3 PreviewPos = new Vector3(0f, -500f, 0f);
 
-        RectTransform gunList, skinList, upgList;
-        Text armoryCoins, previewName, previewInfo;
-        RawImage previewImg;
+        RawImage previewImg, armoryBg;
         Camera previewCam;
         RenderTexture previewRT;
         Transform previewPivot;
         GameObject previewModel;
         WeaponDef previewDef;
-        Button tabGuns, tabSkins, tabUpg;
-        int armoryTab;   // 0 guns, 1 upgrades, 2 skins
-        bool showSkins => armoryTab == 2;
+        GunSkin previewSkin;           // skin being looked at in the SKINS tab (null = the gun's equipped skin)
+        int armoryTab;                 // 0 guns, 1 upgrades, 2 skins
+        Text armoryCoins, previewName, previewKind, previewRarityText, actionText, actionNote;
+        Image previewRarity, actionBg;
+        Button actionBtn;
+        Button[] tabs;
+        RectTransform statPanel, upgList, stripContent;
+        ScrollRect strip;
+        System.Action action;
 
         void BuildArmory()
         {
             armory = MakeScreen("Armory");
-            Dim(armory, 0.85f);
-            var title = Txt(armory.transform, "ARMORY", 84, Palette.Gold);
-            Place(title.rectTransform, new Vector2(0.27f, 1f), new Vector2(0f, -70f), new Vector2(800f, 110f));
-            Glow(title, Palette.Orange, 4f);
+            armoryBg = Raw(armory.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 0.97f), new Color(0.05f, 0.12f, 0.2f, 0.95f)), Color.white, true);
+            Stretch(armoryBg.rectTransform);
+            var sheen = Raw(armory.transform, "Sheen", Stripes(), new Color(1f, 1f, 1f, 0.025f));
+            Stretch(sheen.rectTransform);
+            sheen.uvRect = new Rect(0f, 0f, 30f, 17f);
 
-            var frame = Img(armory.transform, "PreviewFrame", new Color(1f, 1f, 1f, 0.04f));
-            Place(frame.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, 40f), new Vector2(880f, 560f));
-            Glow(frame, Palette.Gold, 1.5f);
-            previewImg = NewRect("Preview", frame.transform).gameObject.AddComponent<RawImage>();
-            Stretch(previewImg.rectTransform);
-            previewImg.raycastTarget = false;
-            previewName = Txt(armory.transform, "", 46, Color.white);
-            Place(previewName.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, -280f), new Vector2(880f, 60f));
-            previewInfo = Txt(armory.transform, "", 26, new Color(1f, 1f, 1f, 0.75f), TextAnchor.UpperCenter, FontStyle.Normal);
-            Place(previewInfo.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, -340f), new Vector2(880f, 90f));
+            // Preview (behind the texts).
+            previewImg = Raw(armory.transform, "Preview", null, Color.white);
+            Place(previewImg.rectTransform, new Vector2(0.38f, 0.56f), Vector2.zero, new Vector2(1180f, 640f));
 
-            tabGuns = SmallBtn(armory.transform, "GUNS", Palette.Gold, new Vector2(0.74f, 1f), new Vector2(-365f, -70f), new Vector2(225f, 80f), () => { armoryTab = 0; RefreshArmory(); });
-            tabUpg = SmallBtn(armory.transform, "UPGRADES", Palette.Lime, new Vector2(0.74f, 1f), new Vector2(-125f, -70f), new Vector2(225f, 80f), () => { armoryTab = 1; RefreshArmory(); });
-            tabSkins = SmallBtn(armory.transform, "SKINS", Palette.Magenta, new Vector2(0.74f, 1f), new Vector2(115f, -70f), new Vector2(225f, 80f), () => { armoryTab = 2; RefreshArmory(); });
+            // Top bar
+            FlatBtn(armory.transform, "<", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0f, 1f), new Vector2(100f, -70f), new Vector2(90f, 80f), 40, ShowMenu);
+            var title = Txt(armory.transform, "ARMORY", 56, Color.white, TextAnchor.MiddleLeft);
+            title.fontStyle = FontStyle.BoldAndItalic;
+            Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(170f, -70f), new Vector2(400f, 80f), new Vector2(0f, 0.5f));
+            string[] names = { "GUNS", "UPGRADES", "SKINS" };
+            tabs = new Button[3];
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                tabs[i] = FlatBtn(armory.transform, names[i], new Color(0f, 0f, 0f, 0f), Color.white, new Vector2(0.5f, 1f), new Vector2(-240f + i * 240f, -70f), new Vector2(220f, 70f), 30,
+                    () => { armoryTab = k; previewSkin = null; RefreshArmory(); });
+                var u = Img(tabs[i].transform, "Underline", Palette.Cyan);
+                Place(u.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(130f, 5f));
+            }
+            armoryCoins = CoinPill(armory.transform, new Vector2(1f, 1f), new Vector2(-60f, -70f));
 
-            var coinCard = Img(armory.transform, "Coins", Palette.Panel);
-            Place(coinCard.rectTransform, new Vector2(1f, 1f), new Vector2(-24f, -24f), new Vector2(240f, 70f), new Vector2(1f, 1f));
-            var ic = Img(coinCard.transform, "Icon", Palette.Gold);
-            ic.sprite = circle;
-            Place(ic.rectTransform, new Vector2(0f, 0.5f), new Vector2(38f, 0f), new Vector2(40f, 40f));
-            armoryCoins = Txt(coinCard.transform, "0", 36, Palette.Gold, TextAnchor.MiddleRight);
-            Place(armoryCoins.rectTransform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(170f, 60f), new Vector2(1f, 0.5f));
+            // Name, type and rarity (top-left)
+            previewName = Txt(armory.transform, "", 76, Color.white, TextAnchor.MiddleLeft);
+            previewName.fontStyle = FontStyle.BoldAndItalic;
+            Place(previewName.rectTransform, new Vector2(0f, 1f), new Vector2(80f, -190f), new Vector2(1000f, 96f), new Vector2(0f, 0.5f));
+            previewRarity = Img(armory.transform, "Rarity", Palette.Gold);
+            Place(previewRarity.rectTransform, new Vector2(0f, 1f), new Vector2(80f, -258f), new Vector2(190f, 38f), new Vector2(0f, 0.5f));
+            previewRarityText = Txt(previewRarity.transform, "", 20, Color.black);
+            Stretch(previewRarityText.rectTransform);
+            previewKind = Txt(armory.transform, "", 24, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Place(previewKind.rectTransform, new Vector2(0f, 1f), new Vector2(290f, -258f), new Vector2(800f, 38f), new Vector2(0f, 0.5f));
 
-            gunList = NewRect("Guns", armory.transform);
-            Place(gunList, new Vector2(0.74f, 0.5f), new Vector2(0f, -30f), new Vector2(880f, 820f));
-            skinList = NewRect("Skins", armory.transform);
-            Place(skinList, new Vector2(0.74f, 0.5f), new Vector2(0f, -30f), new Vector2(880f, 820f));
+            // Right panel: stats (GUNS / SKINS) or upgrades (UPGRADES), and the main action.
+            statPanel = NewRect("Stats", armory.transform);
+            Place(statPanel, new Vector2(1f, 1f), new Vector2(-60f, -180f), new Vector2(480f, 330f), new Vector2(1f, 1f));
             upgList = NewRect("Upgrades", armory.transform);
-            Place(upgList, new Vector2(0.74f, 0.5f), new Vector2(0f, -30f), new Vector2(880f, 820f));
+            Place(upgList, new Vector2(1f, 1f), new Vector2(-60f, -160f), new Vector2(620f, 560f), new Vector2(1f, 1f));
 
-            SmallBtn(armory.transform, "BACK", Palette.Cyan, new Vector2(0.27f, 0f), new Vector2(0f, 70f), new Vector2(380f, 90f), ShowMenu);
+            actionBtn = FlatBtn(armory.transform, "", Palette.Gold, Color.black, new Vector2(1f, 0f), new Vector2(-300f, 400f), new Vector2(480f, 104f), 36, () => action?.Invoke());
+            actionBg = actionBtn.GetComponent<Image>();
+            actionText = actionBtn.GetComponentInChildren<Text>();
+            actionText.fontStyle = FontStyle.BoldAndItalic;
+            actionNote = Txt(armory.transform, "", 22, Dim60, TextAnchor.MiddleCenter, FontStyle.Normal);
+            Place(actionNote.rectTransform, new Vector2(1f, 0f), new Vector2(-300f, 320f), new Vector2(480f, 40f));
+
+            // Bottom strip of cards (scrolls sideways).
+            var stripBg = Raw(armory.transform, "StripBg", Fade(new Color(0f, 0f, 0f, 0.55f), false), Color.white);
+            stripBg.rectTransform.anchorMin = new Vector2(0f, 0f); stripBg.rectTransform.anchorMax = new Vector2(1f, 0f);
+            stripBg.rectTransform.pivot = new Vector2(0.5f, 0f); stripBg.rectTransform.sizeDelta = new Vector2(0f, 280f);
+            var view = NewRect("Strip", armory.transform);
+            view.anchorMin = new Vector2(0f, 0f); view.anchorMax = new Vector2(1f, 0f);
+            view.pivot = new Vector2(0.5f, 0f); view.sizeDelta = new Vector2(-120f, 230f); view.anchoredPosition = new Vector2(0f, 28f);
+            view.gameObject.AddComponent<RectMask2D>();
+            var hit = view.gameObject.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            stripContent = NewRect("Content", view);
+            stripContent.anchorMin = new Vector2(0f, 0f); stripContent.anchorMax = new Vector2(0f, 1f);
+            stripContent.pivot = new Vector2(0f, 0.5f); stripContent.anchoredPosition = Vector2.zero;
+            strip = view.gameObject.AddComponent<ScrollRect>();
+            strip.content = stripContent;
+            strip.horizontal = true;
+            strip.vertical = false;
+            strip.movementType = ScrollRect.MovementType.Clamped;
+            strip.scrollSensitivity = 30f;
         }
 
         public void ShowArmory()
         {
             ShowOnly(armory);
             previewDef = Economy.Equipped;
+            previewSkin = null;
             armoryTab = 0;
             SetPreview(true);
             RefreshArmory();
         }
 
         /// <summary>0 guns, 1 upgrades, 2 skins.</summary>
-        public void ArmoryTab(int t) { armoryTab = t; RefreshArmory(); }
+        public void ArmoryTab(int t) { armoryTab = t; previewSkin = null; RefreshArmory(); }
+
+        // ---------------- 3D preview ----------------
 
         void SetPreview(bool on)
         {
             if (on && previewCam == null)
             {
-                previewRT = new RenderTexture(1024, 650, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+                previewRT = new RenderTexture(1280, 694, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
                 previewPivot = new GameObject("ArmoryPreview").transform;
                 previewPivot.position = PreviewPos;
                 var cg = new GameObject("PreviewCam");
@@ -87,20 +132,21 @@ namespace Aronex
                 previewCam.backgroundColor = new Color(0f, 0f, 0f, 0f);
                 previewCam.cullingMask = 1 << PreviewLayer;
                 previewCam.targetTexture = previewRT;
-                previewCam.fieldOfView = 26f;
+                previewCam.fieldOfView = 24f;
                 previewCam.nearClipPlane = 0.05f;
                 previewCam.farClipPlane = 10f;
                 previewImg.texture = previewRT;
                 foreach (var (pos, inten, col) in new[] {
-                    (new Vector3(-1.2f, 1.2f, -1.5f), 2.2f, new Color(1f, 0.95f, 0.9f)),
-                    (new Vector3(1.5f, 0.6f, 1.2f), 1.6f, new Color(0.6f, 0.8f, 1f)),
-                    (new Vector3(0f, -1f, -1f), 0.6f, Color.white) })
+                    (new Vector3(-1.2f, 1.2f, -1.5f), 2.4f, new Color(1f, 0.95f, 0.9f)),     // key
+                    (new Vector3(1.6f, 0.7f, 1.2f), 2.0f, new Color(0.55f, 0.8f, 1f)),       // cool rim
+                    (new Vector3(0.2f, -1.1f, -1.2f), 0.7f, Color.white) })                  // fill
                 {
                     var l = new GameObject("PreviewLight").AddComponent<Light>();
                     l.type = LightType.Point;
                     l.range = 5f;
                     l.intensity = inten;
                     l.color = col;
+                    l.cullingMask = 1 << PreviewLayer;
                     l.transform.position = PreviewPos + pos;
                 }
                 if (ARRig.I != null) ARRig.I.Cam.cullingMask &= ~(1 << PreviewLayer);
@@ -114,10 +160,11 @@ namespace Aronex
             if (previewModel != null) Destroy(previewModel);
             var prefab = Resources.Load<GameObject>("Guns/" + w.id);
             if (prefab == null) return;
+            previewPivot.rotation = Quaternion.identity;
             previewModel = Instantiate(prefab, previewPivot, false);
             foreach (var t in previewModel.GetComponentsInChildren<Transform>(true))
                 if (t.name == "HandL" || t.name == "HandR") t.gameObject.SetActive(false);
-            PlayerWeapon.ApplyMaterials(previewModel, Progression.EquippedFor(w.id));
+            PlayerWeapon.ApplyMaterials(previewModel, previewSkin ?? Progression.EquippedFor(w.id));
             PlayerWeapon.SetLayer(previewModel, PreviewLayer);
             var rs = previewModel.GetComponentsInChildren<Renderer>();
             if (rs.Length == 0) return;
@@ -125,258 +172,260 @@ namespace Aronex
             foreach (var r in rs) b.Encapsulate(r.bounds);
             previewModel.transform.position -= b.center - PreviewPos;
             float len = Mathf.Max(b.size.x, b.size.y, b.size.z);
-            previewCam.transform.position = PreviewPos + new Vector3(0f, len * 0.18f, -len * 2.35f);
+            previewCam.transform.position = PreviewPos + new Vector3(0f, len * 0.16f, -len * 2.3f);
             previewCam.transform.LookAt(PreviewPos);
-            previewPivot.rotation = Quaternion.Euler(0f, -90f, 0f);
+            previewPivot.rotation = Quaternion.Euler(0f, 70f, 0f);
+            spin = 0f;
         }
+
+        float spin;
 
         void UpdateArmory(float dt)
         {
-            if (previewPivot != null) previewPivot.Rotate(0f, 22f * dt, 0f, Space.World);
+            if (previewPivot == null) return;
+            // A slow showroom turn that pauses side-on so the gun reads clearly.
+            spin += dt;
+            float yaw = 90f + Mathf.Sin(spin * 0.45f) * 38f;
+            previewPivot.rotation = Quaternion.Slerp(previewPivot.rotation, Quaternion.Euler(-4f, yaw, 0f), 1f - Mathf.Exp(-3f * dt));
         }
 
-        static float Bar(float v) => Mathf.Clamp01(v);
+        // ---------------- refresh ----------------
 
         void RefreshArmory()
         {
-            armoryCoins.text = Economy.Coins.ToString();
-            gunList.gameObject.SetActive(armoryTab == 0);
-            upgList.gameObject.SetActive(armoryTab == 1);
-            skinList.gameObject.SetActive(armoryTab == 2);
-            tabGuns.GetComponent<Image>().color = armoryTab == 0 ? new Color(0.25f, 0.2f, 0.05f, 0.95f) : Palette.Panel;
-            tabUpg.GetComponent<Image>().color = armoryTab == 1 ? new Color(0.12f, 0.25f, 0.05f, 0.95f) : Palette.Panel;
-            tabSkins.GetComponent<Image>().color = armoryTab == 2 ? new Color(0.25f, 0.05f, 0.2f, 0.95f) : Palette.Panel;
             if (previewDef == null) previewDef = Economy.Equipped;
-            LoadPreview(previewDef);
-            var up = Economy.Upgraded(previewDef);
-            previewName.text = previewDef.name + "  <size=28><color=#BBBBBB>" + previewDef.kind + "</color></size>";
-            previewInfo.text = "Damage " + Mathf.RoundToInt(up.damage) + (up.pellets > 1 ? " x" + up.pellets : "") +
-                               "   -   " + Mathf.RoundToInt(60f / up.interval) + " rounds/min   -   Mag " + up.mag +
-                               "   -   Reload " + up.reload.ToString("0.0") + "s" +
-                               "\nSkin: " + Progression.EquippedFor(previewDef.id).name + (previewDef.scope ? "   -   4x-style scope" : "");
-            if (armoryTab == 2) RefreshSkins(); else if (armoryTab == 1) RefreshUpgrades(); else RefreshGuns();
+            armoryCoins.text = Economy.Coins.ToString();
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].GetComponentInChildren<Text>().color = i == armoryTab ? Color.white : Dim60;
+                tabs[i].transform.Find("Underline").gameObject.SetActive(i == armoryTab);
+            }
+            var w = previewDef;
+            var skin = previewSkin ?? Progression.EquippedFor(w.id);
+            var r = armoryTab == 2 ? Rarity(skin) : Rarity(w);
+            armoryBg.texture = Grad(new Color(0.015f, 0.025f, 0.06f, 0.97f), Color.Lerp(new Color(0.05f, 0.12f, 0.2f, 0.95f), r.color * 0.45f, 0.55f));
+            LoadPreview(w);
+
+            previewName.text = armoryTab == 2 ? skin.name.ToUpper() : w.name;
+            previewRarity.color = r.color;
+            previewRarityText.text = r.name;
+            previewKind.text = armoryTab == 2 ? "SKIN FOR " + w.name : w.kind + "   -   SKIN: " + skin.name.ToUpper();
+
+            statPanel.gameObject.SetActive(armoryTab != 1);
+            upgList.gameObject.SetActive(armoryTab == 1);
+            if (armoryTab == 1) RefreshUpgrades(); else RefreshStats(w, r.color);
+            RefreshAction();
+            RefreshStrip();
         }
 
-        void RefreshGuns()
+        void RefreshStats(WeaponDef w, Color c)
         {
-            for (int i = gunList.childCount - 1; i >= 0; i--) Destroy(gunList.GetChild(i).gameObject);
-            var eq = Economy.Equipped;
-            var all = Weapons.All;
-            for (int i = 0; i < all.Length; i++)
+            for (int i = statPanel.childCount - 1; i >= 0; i--) Destroy(statPanel.GetChild(i).gameObject);
+            var up = Economy.Upgraded(w);
+            float y = 0f;
+            StatLine(statPanel, "DAMAGE", Mathf.RoundToInt(up.damage) + (up.pellets > 1 ? " x" + up.pellets : ""), up.damage * up.pellets / 150f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "FIRE RATE", Mathf.RoundToInt(60f / up.interval) + " RPM", 1f / up.interval / 13f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "MAGAZINE", up.mag.ToString(), up.mag / 32f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "RELOAD", up.reload.ToString("0.0") + " S", 1f - up.reload / 4f, y, 480f, c); y -= 62f;
+            StatLine(statPanel, "RANGE", Mathf.RoundToInt(up.range) + " M", up.range / 60f, y, 480f, c);
+        }
+
+        void SetAction(string label, Color bg, bool enabled, string note, System.Action a)
+        {
+            actionText.text = label;
+            actionBg.color = bg;
+            actionText.color = bg.grayscale > 0.5f ? Color.black : Color.white;
+            actionBtn.interactable = enabled;
+            actionNote.text = note;
+            action = a;
+        }
+
+        void RefreshAction()
+        {
+            var w = previewDef;
+            bool owned = Economy.Owns(w);
+            var grey = new Color(1f, 1f, 1f, 0.12f);
+            if (armoryTab == 1)
             {
-                var w = all[i];
-                bool owned = Economy.Owns(w), isEq = w == eq, sel = w == previewDef;
-                var row = Img(gunList, "Row_" + w.id, sel ? new Color(0.1f, 0.12f, 0.2f, 0.95f) : Palette.Panel, true);
-                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -i * 162f), new Vector2(880f, 148f), new Vector2(0.5f, 1f));
-                if (isEq) Glow(row, Palette.Lime, 3f); else if (sel) Glow(row, Palette.Cyan, 2f);
-                var pick = row.gameObject.AddComponent<Button>();
-                var wd = w;
-                pick.onClick.AddListener(() => { previewDef = wd; Sfx.Play("beep", 0.3f, 1.6f); RefreshArmory(); });
-
-                var nm = Txt(row.transform, w.name, 36, owned ? Color.white : new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleLeft);
-                Place(nm.rectTransform, new Vector2(0f, 1f), new Vector2(28f, -36f), new Vector2(420f, 50f), new Vector2(0f, 0.5f));
-                var kd = Txt(row.transform, w.kind, 22, new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleLeft, FontStyle.Normal);
-                Place(kd.rectTransform, new Vector2(0f, 1f), new Vector2(430f, -36f), new Vector2(140f, 40f), new Vector2(0f, 0.5f));
-                StatBar(row.transform, "DMG", Bar(w.damage * w.pellets / 150f), 0);
-                StatBar(row.transform, "RATE", Bar(1f / w.interval / 13f), 1);
-                StatBar(row.transform, "MAG", Bar(w.mag / 32f), 2);
-
-                var anchor = new Vector2(1f, 0.5f);
-                var pos = new Vector2(-130f, 0f);
-                var size = new Vector2(220f, 92f);
-                if (isEq)
+                if (owned) SetAction("UPGRADES", grey, false, "Upgrades are kept forever", null);
+                else SetAction("BUY   " + w.price, Economy.Coins >= w.price ? Palette.Gold : grey, Economy.Coins >= w.price, "Buy the gun to upgrade it", () => BuyGun(w));
+                return;
+            }
+            if (armoryTab == 2)
+            {
+                var s = previewSkin ?? Progression.EquippedFor(w.id);
+                bool unlocked = Progression.IsUnlocked(s);
+                bool on = Progression.EquippedFor(w.id) == s;
+                if (on) SetAction("EQUIPPED", grey, false, "This skin is on your " + w.name, null);
+                else if (unlocked && owned) SetAction("EQUIP SKIN", Palette.Cyan, true, "", () =>
                 {
-                    var tag = Txt(row.transform, "EQUIPPED", 28, Palette.Lime);
-                    Place(tag.rectTransform, anchor, pos, size);
-                }
-                else if (owned)
+                    Progression.EquipFor(w.id, s);
+                    if (PlayerWeapon.I.Def.id == w.id) PlayerWeapon.I.ApplySkin(s);
+                    Sfx.Play("levelup", 0.4f, 1.4f);
+                    previewSkin = null;
+                    RefreshArmory(); RefreshMenu();
+                });
+                else if (unlocked) SetAction("GET THE GUN FIRST", grey, false, "Buy the " + w.name + " in GUNS", null);
+                else if (s.price > 0)
                 {
-                    SmallBtn(row.transform, "EQUIP", Palette.Cyan, anchor, pos, size, () =>
+                    bool afford = Economy.Coins >= s.price;
+                    SetAction("BUY   " + s.price, afford ? Palette.Gold : grey, afford, "Or reach level " + s.unlockLevel + " to unlock it free", () =>
                     {
-                        Economy.Equip(wd);
-                        PlayerWeapon.I.SetLoadout(wd);
-                        previewDef = wd;
-                        RefreshArmory();
-                        RefreshMenu();
-                    });
-                }
-                else
-                {
-                    bool afford = Economy.Coins >= w.price;
-                    var b = SmallBtn(row.transform, "BUY  " + w.price, afford ? Palette.Gold : new Color(0.5f, 0.5f, 0.5f), anchor, pos, size, () =>
-                    {
-                        if (!Economy.Buy(wd)) { Sfx.Play("click", 0.6f); return; }
+                        if (!Progression.BuySkin(s)) { Sfx.Play("click", 0.6f); return; }
                         Sfx.Play("coin", 0.7f);
-                        Sfx.Play("levelup", 0.5f);
-                        Economy.Equip(wd);
-                        PlayerWeapon.I.SetLoadout(wd);
-                        previewDef = wd;
-                        RefreshArmory();
-                        RefreshMenu();
+                        if (owned) { Progression.EquipFor(w.id, s); if (PlayerWeapon.I.Def.id == w.id) PlayerWeapon.I.ApplySkin(s); }
+                        RefreshArmory(); RefreshMenu();
                     });
-                    b.interactable = afford;
-                    var coin = Img(b.transform, "Coin", Palette.Gold);
-                    coin.sprite = circle;
-                    Place(coin.rectTransform, new Vector2(0f, 0.5f), new Vector2(34f, 0f), new Vector2(26f, 26f));
                 }
+                else SetAction("LEVEL " + s.unlockLevel, grey, false, "Unlocks at level " + s.unlockLevel + " (you are " + Progression.Level + ")", null);
+                return;
+            }
+            if (Economy.Equipped == w) SetAction("EQUIPPED", grey, false, "Your current gun", null);
+            else if (owned) SetAction("EQUIP", Palette.Cyan, true, "", () =>
+            {
+                Economy.Equip(w);
+                PlayerWeapon.I.SetLoadout(w);
+                Sfx.Play("levelup", 0.4f, 1.4f);
+                RefreshArmory(); RefreshMenu();
+            });
+            else
+            {
+                bool afford = Economy.Coins >= w.price;
+                SetAction("BUY   " + w.price, afford ? Palette.Gold : grey, afford,
+                    afford ? "" : "You need " + (w.price - Economy.Coins) + " more coins", () => BuyGun(w));
             }
         }
 
-        void StatBar(Transform row, string label, float v, int i)
+        void BuyGun(WeaponDef w)
         {
-            float y = -78f - i * 0f;
-            float x = 28f + i * 190f;
-            var l = Txt(row, label, 18, new Color(1f, 1f, 1f, 0.55f), TextAnchor.MiddleLeft);
-            Place(l.rectTransform, new Vector2(0f, 1f), new Vector2(x, y - 8f), new Vector2(70f, 26f), new Vector2(0f, 0.5f));
-            var bg = Img(row, "Bar", new Color(1f, 1f, 1f, 0.12f));
-            Place(bg.rectTransform, new Vector2(0f, 1f), new Vector2(x, y - 34f), new Vector2(160f, 10f), new Vector2(0f, 0.5f));
-            var f = Img(bg.transform, "Fill", Palette.Cyan);
-            SetFill(f.rectTransform, Mathf.Max(0.04f, v));
+            if (!Economy.Buy(w)) { Sfx.Play("click", 0.6f); return; }
+            Sfx.Play("coin", 0.7f);
+            Sfx.Play("levelup", 0.5f);
+            Economy.Equip(w);
+            PlayerWeapon.I.SetLoadout(w);
+            RefreshArmory();
+            RefreshMenu();
         }
+
+        // ---------------- card strip ----------------
+
+        const float CardW = 300f, CardH = 200f, CardGap = 18f;
+
+        void RefreshStrip()
+        {
+            for (int i = stripContent.childCount - 1; i >= 0; i--) Destroy(stripContent.GetChild(i).gameObject);
+            int n = 0;
+            if (armoryTab == 2)
+            {
+                var gun = previewDef;
+                var cur = previewSkin ?? Progression.EquippedFor(gun.id);
+                foreach (var s in Progression.Skins)
+                {
+                    var sk = s;
+                    bool unlocked = Progression.IsUnlocked(s);
+                    string corner = Progression.EquippedFor(gun.id) == s ? "EQUIPPED" : unlocked ? "" : s.price > 0 ? s.price.ToString() : "LV " + s.unlockLevel;
+                    StripCard(n++, s.name.ToUpper(), Rarity(s), GunThumb(gun, s), s == cur, !unlocked, corner, s.price > 0 && !unlocked,
+                        () => { previewSkin = sk; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); });
+                }
+            }
+            else
+            {
+                foreach (var w in Weapons.All)
+                {
+                    var wd = w;
+                    bool owned = Economy.Owns(w);
+                    string corner = Economy.Equipped == w ? "EQUIPPED" : owned ? "" : w.price.ToString();
+                    StripCard(n++, w.name, Rarity(w), GunThumb(w, Progression.EquippedFor(w.id)), w == previewDef, !owned, corner, !owned,
+                        () => { previewDef = wd; previewSkin = null; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); });
+                }
+            }
+            stripContent.sizeDelta = new Vector2(n * (CardW + CardGap), 0f);
+        }
+
+        void StripCard(int i, string title, RarityInfo r, Texture thumb, bool selected, bool locked, string corner, bool cornerIsPrice, System.Action onPick)
+        {
+            var c = Card(stripContent, "Card_" + title, r.color, locked ? 0.55f : 1f, true);
+            Place(c.rectTransform, new Vector2(0f, 0.5f), new Vector2(i * (CardW + CardGap), 0f), new Vector2(CardW, CardH), new Vector2(0f, 0.5f));
+            if (selected)
+            {
+                var o = c.gameObject.AddComponent<Outline>();
+                o.effectColor = Color.white;
+                o.effectDistance = new Vector2(4f, -4f);
+            }
+            var b = c.gameObject.AddComponent<Button>();
+            b.onClick.AddListener(() => onPick());
+            if (thumb != null)
+            {
+                var img = Raw(c.transform, "Thumb", thumb, locked ? new Color(0.75f, 0.75f, 0.8f, 0.9f) : Color.white);
+                Place(img.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(CardW - 20f, (CardW - 20f) / 2f), new Vector2(0.5f, 1f));
+            }
+            var band = Img(c.transform, "Band", new Color(0f, 0f, 0f, 0.55f));
+            band.rectTransform.anchorMin = new Vector2(0f, 0f); band.rectTransform.anchorMax = new Vector2(1f, 0f);
+            band.rectTransform.pivot = new Vector2(0.5f, 0f); band.rectTransform.sizeDelta = new Vector2(0f, 46f);
+            band.rectTransform.anchoredPosition = Vector2.zero;
+            var t = Txt(band.transform, title, 22, Color.white, TextAnchor.MiddleLeft);
+            t.fontStyle = FontStyle.BoldAndItalic;
+            Place(t.rectTransform, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(190f, 40f), new Vector2(0f, 0.5f));
+            var rt = Txt(band.transform, r.name, 15, r.color, TextAnchor.MiddleRight);
+            Place(rt.rectTransform, new Vector2(1f, 0.5f), new Vector2(-12f, 0f), new Vector2(110f, 30f), new Vector2(1f, 0.5f));
+            if (locked)
+            {
+                var lk = Img(c.transform, "Lock", new Color(0f, 0f, 0f, 0.6f));
+                Place(lk.rectTransform, new Vector2(0f, 1f), new Vector2(10f, -10f), new Vector2(34f, 34f), new Vector2(0f, 1f));
+                var lt = Txt(lk.transform, "L", 22, Dim60);   // a simple lock mark
+                Stretch(lt.rectTransform);
+                lt.text = "■";
+            }
+            if (!string.IsNullOrEmpty(corner))
+            {
+                var col = corner == "EQUIPPED" ? Palette.Lime : cornerIsPrice ? Palette.Gold : Dim60;
+                var ct = Pill(c.transform, (cornerIsPrice ? "● " : "") + corner, new Color(0f, 0f, 0f, 0.6f), col, new Vector2(1f, 1f), new Vector2(-70f, -26f), new Vector2(124f, 34f), 18);
+                ct.color = col;
+            }
+        }
+
+        // ---------------- upgrades ----------------
 
         void RefreshUpgrades()
         {
             for (int i = upgList.childCount - 1; i >= 0; i--) Destroy(upgList.GetChild(i).gameObject);
             var w = previewDef;
             bool owned = Economy.Owns(w);
-            var head = Txt(upgList, owned ? "UPGRADE  " + w.name.ToUpper() : "BUY THE " + w.name.ToUpper() + " FIRST TO UPGRADE IT", 30,
-                owned ? Palette.Lime : new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleLeft);
-            Place(head.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(860f, 50f), new Vector2(0.5f, 1f));
-            var hint = Txt(upgList, "Pick a gun in the GUNS tab to upgrade a different one. Upgrades are kept forever.", 20,
-                new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleLeft, FontStyle.Normal);
-            Place(hint.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -58f), new Vector2(860f, 34f), new Vector2(0.5f, 1f));
             for (int k = 0; k < Economy.Stats.Length; k++)
             {
                 var st = Economy.Stats[k];
                 int lv = Economy.UpgradeLevel(w, st);
-                var row = Img(upgList, "Upg_" + st, Palette.Panel);
-                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -110f - k * 170f), new Vector2(880f, 155f), new Vector2(0.5f, 1f));
-                var nm = Txt(row.transform, Economy.StatName(st), 34, Color.white, TextAnchor.MiddleLeft);
-                Place(nm.rectTransform, new Vector2(0f, 1f), new Vector2(28f, -40f), new Vector2(460f, 50f), new Vector2(0f, 0.5f));
-                var inf = Txt(row.transform, Economy.StatInfo(st), 22, new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleLeft, FontStyle.Normal);
-                Place(inf.rectTransform, new Vector2(0f, 1f), new Vector2(28f, -82f), new Vector2(520f, 36f), new Vector2(0f, 0.5f));
+                var row = Card(upgList, "Upg_" + st, Palette.Lime, 0.4f);
+                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -k * 132f), new Vector2(620f, 120f), new Vector2(0.5f, 1f));
+                var nm = Txt(row.transform, Economy.StatName(st), 30, Color.white, TextAnchor.MiddleLeft);
+                Place(nm.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -32f), new Vector2(380f, 44f), new Vector2(0f, 0.5f));
+                var inf = Txt(row.transform, Economy.StatInfo(st), 19, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+                Place(inf.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -66f), new Vector2(390f, 30f), new Vector2(0f, 0.5f));
                 for (int p = 0; p < Economy.MaxUpgrade; p++)
                 {
                     var pip = Img(row.transform, "Pip", p < lv ? Palette.Lime : new Color(1f, 1f, 1f, 0.15f));
-                    Place(pip.rectTransform, new Vector2(0f, 1f), new Vector2(28f + p * 92f, -124f), new Vector2(80f, 14f), new Vector2(0f, 0.5f));
+                    Place(pip.rectTransform, new Vector2(0f, 1f), new Vector2(24f + p * 70f, -100f), new Vector2(60f, 10f), new Vector2(0f, 0.5f));
                 }
-                var anchor = new Vector2(1f, 0.5f);
-                var pos = new Vector2(-130f, 0f);
-                var size = new Vector2(220f, 92f);
                 if (lv >= Economy.MaxUpgrade)
                 {
-                    var tag = Txt(row.transform, "MAXED", 30, Palette.Lime);
-                    Place(tag.rectTransform, anchor, pos, size);
+                    var tag = Txt(row.transform, "MAXED", 26, Palette.Lime);
+                    Place(tag.rectTransform, new Vector2(1f, 0.5f), new Vector2(-100f, 0f), new Vector2(170f, 70f));
                     continue;
                 }
                 int cost = Economy.UpgradeCost(w, st);
                 bool can = owned && Economy.Coins >= cost;
                 var sst = st;
-                var b = SmallBtn(row.transform, "      " + cost, can ? Palette.Lime : new Color(0.5f, 0.5f, 0.5f), anchor, pos, size, () =>
-                {
-                    if (!Economy.BuyUpgrade(w, sst)) { Sfx.Play("click", 0.6f); return; }
-                    Sfx.Play("coin", 0.7f);
-                    Sfx.Play("levelup", 0.5f, 1.3f);
-                    if (Economy.Equipped.id == w.id || w.id == "p9") PlayerWeapon.I.SetLoadout(Economy.Equipped);
-                    RefreshArmory();
-                });
-                b.interactable = can;
-                var coin = Img(b.transform, "Coin", Palette.Gold);
-                coin.sprite = circle;
-                Place(coin.rectTransform, new Vector2(0f, 0.5f), new Vector2(50f, 0f), new Vector2(28f, 28f));
-            }
-        }
-
-        void RefreshSkins()
-        {
-            for (int i = skinList.childCount - 1; i >= 0; i--) Destroy(skinList.GetChild(i).gameObject);
-            var gun = previewDef;
-            var equipped = Progression.EquippedFor(gun.id);
-            var skins = Progression.Skins;
-            var head = Txt(skinList, "SKINS FOR  " + gun.name.ToUpper() + "   <size=20><color=#AAAAAA>(each gun has its own skin)</color></size>", 26, Palette.Magenta, TextAnchor.MiddleLeft);
-            Place(head.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(860f, 40f), new Vector2(0.5f, 1f));
-            for (int i = 0; i < skins.Length; i++)
-            {
-                var s = skins[i];
-                bool unlocked = Progression.IsUnlocked(s);
-                bool isEquipped = s == equipped;
-                int col = i % 2, line = i / 2;
-                var row = Img(skinList, "Row_" + s.id, Palette.Panel);
-                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(-222f + col * 444f, -54f - line * 128f), new Vector2(434f, 118f), new Vector2(0.5f, 1f));
-                if (isEquipped) Glow(row, Palette.Lime, 3f);
-                // Swatch: the real pattern texture.
-                var sw = NewRect("Swatch", row.transform).gameObject.AddComponent<RawImage>();
-                sw.texture = SkinSwatch(s);
-                sw.color = unlocked ? Color.white : new Color(0.4f, 0.4f, 0.4f);
-                Place(sw.rectTransform, new Vector2(0f, 0.5f), new Vector2(16f, 8f), new Vector2(78f, 78f), new Vector2(0f, 0.5f));
-                var beam = Img(row.transform, "Tracer", unlocked ? s.beam : new Color(0.4f, 0.4f, 0.4f));
-                Place(beam.rectTransform, new Vector2(0f, 0.5f), new Vector2(16f, -42f), new Vector2(78f, 6f), new Vector2(0f, 0.5f));
-                var nameText = Txt(row.transform, s.name.ToUpper(), 24, unlocked ? Color.white : new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleLeft);
-                Place(nameText.rectTransform, new Vector2(0f, 0.5f), new Vector2(108f, 28f), new Vector2(310f, 36f), new Vector2(0f, 0.5f));
-                string infoS = unlocked ? (isEquipped ? "On this gun" : "Unlocked") : "Level " + s.unlockLevel + (s.price > 0 ? "  or buy" : "");
-                var info = Txt(row.transform, infoS, 18, unlocked ? new Color(0.7f, 1f, 0.7f, 0.85f) : new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleLeft, FontStyle.Normal);
-                Place(info.rectTransform, new Vector2(0f, 0.5f), new Vector2(108f, -4f), new Vector2(170f, 30f), new Vector2(0f, 0.5f));
-
-                var anchor = new Vector2(1f, 0f);
-                var pos = new Vector2(-76f, 32f);
-                var bsize = new Vector2(136f, 50f);
-                var skin = s;
-                if (isEquipped)
-                {
-                    var tag = Txt(row.transform, "EQUIPPED", 20, Palette.Lime);
-                    Place(tag.rectTransform, anchor, pos, bsize);
-                }
-                else if (unlocked)
-                {
-                    SmallBtn(row.transform, "EQUIP", Palette.Cyan, anchor, pos, bsize, () =>
+                var b = FlatBtn(row.transform, "● " + cost, can ? Palette.Lime : new Color(1f, 1f, 1f, 0.12f), can ? Color.black : Dim60,
+                    new Vector2(1f, 0.5f), new Vector2(-100f, 0f), new Vector2(170f, 70f), 26, () =>
                     {
-                        Progression.EquipFor(gun.id, skin);
-                        if (PlayerWeapon.I.Def.id == gun.id) PlayerWeapon.I.ApplySkin(skin);
-                        RefreshArmory();
-                        RefreshMenu();
-                    });
-                }
-                else if (s.price > 0)
-                {
-                    bool afford = Economy.Coins >= s.price;
-                    var b = SmallBtn(row.transform, "    " + s.price, afford ? Palette.Gold : new Color(0.5f, 0.5f, 0.5f), anchor, pos, bsize, () =>
-                    {
-                        if (!Progression.BuySkin(skin)) { Sfx.Play("click", 0.6f); return; }
+                        if (!Economy.BuyUpgrade(w, sst)) { Sfx.Play("click", 0.6f); return; }
                         Sfx.Play("coin", 0.7f);
-                        Progression.EquipFor(gun.id, skin);
-                        if (PlayerWeapon.I.Def.id == gun.id) PlayerWeapon.I.ApplySkin(skin);
+                        Sfx.Play("levelup", 0.5f, 1.3f);
+                        if (Economy.Equipped.id == w.id || w.id == "p9") PlayerWeapon.I.SetLoadout(Economy.Equipped);
                         RefreshArmory();
-                        RefreshMenu();
                     });
-                    b.interactable = afford;
-                    var coin = Img(b.transform, "Coin", Palette.Gold);
-                    coin.sprite = circle;
-                    Place(coin.rectTransform, new Vector2(0f, 0.5f), new Vector2(26f, 0f), new Vector2(20f, 20f));
-                }
-                else
-                {
-                    var tag = Txt(row.transform, "LOCKED", 20, new Color(1f, 1f, 1f, 0.4f));
-                    Place(tag.rectTransform, anchor, pos, bsize);
-                }
+                b.interactable = can;
             }
-        }
-
-        static readonly System.Collections.Generic.Dictionary<string, Texture> swatches = new System.Collections.Generic.Dictionary<string, Texture>();
-
-        static Texture SkinSwatch(GunSkin s)
-        {
-            if (swatches.TryGetValue(s.id, out var t) && t != null) return t;
-            if (s.pattern != SkinPattern.Solid) t = PlayerWeapon.PatternTex(s);
-            else
-            {
-                var tx = new Texture2D(2, 2);
-                tx.SetPixels(new[] { s.body, s.accent, s.body * 0.8f, s.body });
-                tx.filterMode = FilterMode.Point;
-                tx.Apply();
-                t = tx;
-            }
-            swatches[s.id] = t;
-            return t;
         }
     }
 }

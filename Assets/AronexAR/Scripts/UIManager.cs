@@ -51,7 +51,9 @@ namespace Aronex
         void Awake()
         {
             I = this;
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            // A bundled display font if one is in Resources/Fonts, else Unity's built-in one.
+            font = Resources.Load<Font>("Fonts/UI");
+            if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             circle = MakeCircleSprite(false);
             ring = MakeCircleSprite(true);
             BuildCanvas();
@@ -65,6 +67,10 @@ namespace Aronex
             BuildCalibrate();
             BuildResults();
             BuildEditor();
+            BuildSettings();
+            BuildPause();
+            BuildPermission();
+            Settings.Apply();
             ShowMenu();
             BuildIntro();
         }
@@ -264,52 +270,152 @@ namespace Aronex
             }
         }
 
+        // Menu showcase (the equipped gun, rendered live)
+        RawImage menuGunImg;
+        Text menuGunName, menuGunKind;
+        Image menuRarity;
+        Text menuRarityText;
+        RectTransform menuStats;
+
         void BuildMenu()
         {
             menu = MakeScreen("Menu");
-            Dim(menu, 0.55f);
+            // Backdrop: deep navy to teal, a faint tech sheen, the AR camera barely showing through.
+            var bgr = Raw(menu.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 0.95f), new Color(0.03f, 0.17f, 0.24f, 0.9f)), Color.white, true);
+            Stretch(bgr.rectTransform);
+            var sheen = Raw(menu.transform, "Sheen", Stripes(), new Color(1f, 1f, 1f, 0.025f));
+            Stretch(sheen.rectTransform);
+            sheen.uvRect = new Rect(0f, 0f, 30f, 17f);
+            var floorGlow = Raw(menu.transform, "Glow", Fade(new Color(0f, 0.9f, 1f, 0.16f), false), Color.white);
+            Place(floorGlow.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 0f), new Vector2(4000f, 320f), new Vector2(0.5f, 0f));
 
-            var title = Txt(menu.transform, "ARONEX", 150, Palette.Cyan);
-            Place(title.rectTransform, new Vector2(0.27f, 1f), new Vector2(0f, -210f), new Vector2(900f, 190f));
-            Glow(title, Palette.Magenta, 5f);
-            title.gameObject.AddComponent<UIPulse>();
-            var ar = Txt(menu.transform, "A  R", 78, Palette.Magenta);
-            Place(ar.rectTransform, new Vector2(0.27f, 1f), new Vector2(0f, -335f), new Vector2(600f, 100f));
-            Glow(ar, Palette.Cyan, 3f);
-            var sub = Txt(menu.transform, "AUGMENTED REALITY COMBAT", 30, new Color(1f, 1f, 1f, 0.8f), TextAnchor.MiddleCenter, FontStyle.Normal);
-            Place(sub.rectTransform, new Vector2(0.27f, 1f), new Vector2(0f, -410f), new Vector2(900f, 50f));
+            // ---- top bar ----
+            var top = Raw(menu.transform, "TopBar", Fade(new Color(0f, 0f, 0f, 0.55f), true), Color.white);
+            top.rectTransform.anchorMin = new Vector2(0f, 1f); top.rectTransform.anchorMax = new Vector2(1f, 1f);
+            top.rectTransform.pivot = new Vector2(0.5f, 1f); top.rectTransform.sizeDelta = new Vector2(0f, 130f);
+            var logoTex = Resources.Load<Texture2D>("UI/logo");
+            if (logoTex != null)
+            {
+                var logo = Raw(menu.transform, "Logo", logoTex, Color.white);
+                Place(logo.rectTransform, new Vector2(0f, 1f), new Vector2(60f, -18f), new Vector2(96f, 96f), new Vector2(0f, 1f));
+            }
+            var title = Txt(menu.transform, "ARONEX", 64, Color.white, TextAnchor.MiddleLeft);
+            Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(logoTex != null ? 170f : 60f, -66f), new Vector2(330f, 80f), new Vector2(0f, 0.5f));
+            title.fontStyle = FontStyle.BoldAndItalic;
+            Glow(title, Palette.Cyan, 2f);
+            Pill(menu.transform, "AR", Palette.Magenta, Color.white, new Vector2(0f, 1f), new Vector2((logoTex != null ? 170f : 60f) + 300f, -66f), new Vector2(64f, 40f), 26);
 
-            var card = Img(menu.transform, "LevelCard", Palette.Panel);
-            Place(card.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, -110f), new Vector2(760f, 130f));
-            levelText = Txt(card.transform, "LEVEL 1", 42, Color.white, TextAnchor.UpperLeft);
-            Place(levelText.rectTransform, new Vector2(0f, 1f), new Vector2(30f, -14f), new Vector2(420f, 56f), new Vector2(0f, 1f));
-            xpText = Txt(card.transform, "0 / 100 XP", 26, new Color(1f, 1f, 1f, 0.75f), TextAnchor.UpperRight, FontStyle.Normal);
-            Place(xpText.rectTransform, new Vector2(1f, 1f), new Vector2(-30f, -24f), new Vector2(380f, 44f), new Vector2(1f, 1f));
-            var xpBg = Img(card.transform, "XPBg", new Color(1f, 1f, 1f, 0.12f));
-            Place(xpBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(700f, 20f), new Vector2(0.5f, 0f));
+            float nx = 640f;
+            foreach (var (label, act, on) in new (string, System.Action, bool)[] {
+                ("PLAY", (System.Action)(() => { }), true),
+                ("ARMORY", (System.Action)ShowArmory, false),
+                ("SQUAD", (System.Action)(() => GameManager.I.OpenMultiplayer()), false),
+                ("CONTROLS", (System.Action)ShowEditor, false) })
+            {
+                var tab = FlatBtn(menu.transform, label, new Color(0f, 0f, 0f, 0f), on ? Color.white : Dim60, new Vector2(0f, 1f), new Vector2(nx, -66f), new Vector2(190f, 70f), 28, act);
+                if (on)
+                {
+                    var u = Img(tab.transform, "Underline", Palette.Cyan);
+                    Place(u.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(120f, 5f));
+                }
+                nx += 200f;
+            }
+
+            // Level badge, coins, settings (right side of the top bar)
+            menuCoins = CoinPill(menu.transform, new Vector2(1f, 1f), new Vector2(-150f, -66f));
+            var gear = FlatBtn(menu.transform, "SETTINGS", new Color(1f, 1f, 1f, 0.08f), Color.white, new Vector2(1f, 1f), new Vector2(-70f, -66f), new Vector2(110f, 64f), 18, ShowSettings);
+            gear.GetComponentInChildren<Text>().text = "SET-\nTINGS";
+            var lvl = Img(menu.transform, "LevelBadge", new Color(0f, 0f, 0f, 0.45f));
+            Place(lvl.rectTransform, new Vector2(1f, 1f), new Vector2(-400f, -66f), new Vector2(300f, 64f), new Vector2(1f, 0.5f));
+            Glow(lvl, Palette.Cyan, 1.5f);
+            var ringImg = Img(lvl.transform, "Ring", Palette.Cyan);
+            ringImg.sprite = ring;
+            Place(ringImg.rectTransform, new Vector2(0f, 0.5f), new Vector2(34f, 0f), new Vector2(52f, 52f));
+            levelText = Txt(ringImg.transform, "1", 26, Color.white);
+            Stretch(levelText.rectTransform);
+            xpText = Txt(lvl.transform, "0 / 100 XP", 20, Dim60, TextAnchor.UpperLeft, FontStyle.Normal);
+            Place(xpText.rectTransform, new Vector2(0f, 1f), new Vector2(72f, -8f), new Vector2(220f, 26f), new Vector2(0f, 1f));
+            var xpBg = Img(lvl.transform, "XPBg", new Color(1f, 1f, 1f, 0.12f));
+            Place(xpBg.rectTransform, new Vector2(0f, 0f), new Vector2(72f, 14f), new Vector2(210f, 10f), new Vector2(0f, 0f));
             xpFill = Img(xpBg.transform, "XPFill", Palette.Cyan).rectTransform;
             SetFill(xpFill, 0f);
 
-            var coinCard = Img(menu.transform, "Coins", Palette.Panel);
-            Place(coinCard.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, -230f), new Vector2(760f, 80f));
-            var dot = Img(coinCard.transform, "CoinIcon", Palette.Gold);
-            dot.sprite = circle;
-            Place(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(50f, 0f), new Vector2(46f, 46f));
-            Glow(dot, Palette.Orange, 2f);
-            menuCoins = Txt(coinCard.transform, "0 COINS", 34, Palette.Gold, TextAnchor.MiddleLeft);
-            Place(menuCoins.rectTransform, new Vector2(0f, 0.5f), new Vector2(90f, 0f), new Vector2(640f, 60f), new Vector2(0f, 0.5f));
+            // ---- missions (left) ----
+            var head = Txt(menu.transform, "CHOOSE YOUR MISSION", 26, Dim60, TextAnchor.MiddleLeft);
+            Place(head.rectTransform, new Vector2(0f, 0.5f), new Vector2(60f, 330f), new Vector2(700f, 40f), new Vector2(0f, 0.5f));
+            zombieBest = ModeCard("ZOMBIE\nSURVIVAL", "Hold your room against endless waves of the dead.", Palette.Lime, new Vector2(60f, 20f),
+                () => StartMode(GameMode.ZombieSurvival));
+            droneBest = ModeCard("DRONE\nASSAULT", "10 waves of attack drones. Use cover: walls stop their shots.", Palette.Cyan, new Vector2(680f, 20f),
+                () => StartMode(GameMode.DroneAssault));
 
-            var c = new Vector2(0.74f, 0.5f);
-            var size = new Vector2(820f, 132f);
-            Btn(menu.transform, "ZOMBIE SURVIVAL", "Best: -", Palette.Lime, c, new Vector2(0f, 330f), size, () => StartMode(GameMode.ZombieSurvival), out zombieBest);
-            Btn(menu.transform, "DRONE ASSAULT", "Best: -", Palette.Cyan, c, new Vector2(0f, 180f), size, () => StartMode(GameMode.DroneAssault), out droneBest);
-            Btn(menu.transform, "MULTIPLAYER LASER TAG", "Play with friends on the same Wi-Fi or hotspot", Palette.Magenta, c, new Vector2(0f, 30f), size,
-                () => GameManager.I.OpenMultiplayer(), out _);
-            Btn(menu.transform, "ARMORY", "Equipped: P9 Viper", Palette.Gold, c, new Vector2(0f, -120f), size, ShowArmory, out armoryEquipped);
-            Btn(menu.transform, "CONTROLS", "Move and resize your buttons", new Color(0.7f, 0.75f, 0.85f), c, new Vector2(0f, -270f), size, ShowEditor, out _);
+            var mp = Card(menu.transform, "Multiplayer", Palette.Magenta, 0.8f, true);
+            Place(mp.rectTransform, new Vector2(0f, 0.5f), new Vector2(60f, -340f), new Vector2(1220f, 140f), new Vector2(0f, 0.5f));
+            var mpb = mp.gameObject.AddComponent<Button>();
+            mpb.onClick.AddListener(() => { Sfx.Play("beep", 0.5f, 1.4f); GameManager.I.OpenMultiplayer(); });
+            mp.gameObject.AddComponent<UIPressScale>();
+            var mpt = Txt(mp.transform, "MULTIPLAYER  LASER TAG", 42, Color.white, TextAnchor.MiddleLeft);
+            mpt.fontStyle = FontStyle.BoldAndItalic;
+            Place(mpt.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, 18f), new Vector2(800f, 56f), new Vector2(0f, 0.5f));
+            var mps = Txt(mp.transform, "Host or join friends on the same Wi-Fi or a phone hotspot", 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Place(mps.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, -28f), new Vector2(800f, 34f), new Vector2(0f, 0.5f));
+            Pill(mp.transform, "PLAY  >", Palette.Magenta, Color.white, new Vector2(1f, 0.5f), new Vector2(-130f, 0f), new Vector2(200f, 70f), 28);
 
-            hintText = Txt(menu.transform, "", 24, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleCenter, FontStyle.Normal);
-            Place(hintText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 50f), new Vector2(1800f, 80f));
+            // ---- equipped gun showcase (right) ----
+            var show = Card(menu.transform, "Showcase", Palette.Gold, 0.5f);
+            Place(show.rectTransform, new Vector2(1f, 0.5f), new Vector2(-60f, -40f), new Vector2(560f, 780f), new Vector2(1f, 0.5f));
+            var eqLabel = Txt(show.transform, "EQUIPPED", 22, Dim60, TextAnchor.MiddleLeft);
+            Place(eqLabel.rectTransform, new Vector2(0f, 1f), new Vector2(34f, -36f), new Vector2(300f, 30f), new Vector2(0f, 0.5f));
+            menuRarity = Img(show.transform, "Rarity", Palette.Gold);
+            Place(menuRarity.rectTransform, new Vector2(1f, 1f), new Vector2(-34f, -36f), new Vector2(170f, 36f), new Vector2(1f, 0.5f));
+            menuRarityText = Txt(menuRarity.transform, "COMMON", 18, Color.black);
+            Stretch(menuRarityText.rectTransform);
+            menuGunImg = Raw(show.transform, "Gun", null, Color.white);
+            Place(menuGunImg.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(540f, 343f), new Vector2(0.5f, 1f));
+            menuGunName = Txt(show.transform, "", 46, Color.white, TextAnchor.MiddleLeft);
+            menuGunName.fontStyle = FontStyle.BoldAndItalic;
+            Place(menuGunName.rectTransform, new Vector2(0f, 1f), new Vector2(34f, -440f), new Vector2(500f, 60f), new Vector2(0f, 0.5f));
+            menuGunKind = Txt(show.transform, "", 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Place(menuGunKind.rectTransform, new Vector2(0f, 1f), new Vector2(34f, -482f), new Vector2(500f, 30f), new Vector2(0f, 0.5f));
+            menuStats = NewRect("Stats", show.transform);
+            Place(menuStats, new Vector2(0f, 1f), new Vector2(34f, -510f), new Vector2(492f, 170f), new Vector2(0f, 1f));
+            armoryEquipped = Txt(show.transform, "", 1, Color.clear);   // kept for RefreshMenu
+            armoryEquipped.gameObject.SetActive(false);
+            FlatBtn(show.transform, "ARMORY", Palette.Gold, Color.black, new Vector2(0f, 0f), new Vector2(150f, 56f), new Vector2(232f, 72f), 28, ShowArmory);
+            FlatBtn(show.transform, "SKINS", new Color(1f, 1f, 1f, 0.12f), Color.white, new Vector2(1f, 0f), new Vector2(-150f, 56f), new Vector2(232f, 72f), 28,
+                () => { ShowArmory(); ArmoryTab(2); });
+
+            hintText = Txt(menu.transform, "", 22, new Color(1f, 1f, 1f, 0.55f), TextAnchor.MiddleCenter, FontStyle.Normal);
+            Place(hintText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(1800f, 50f));
+        }
+
+        /// <summary>A big mission card: title, description, best result and a PLAY strip. Returns the "best" text.</summary>
+        Text ModeCard(string title, string desc, Color accent, Vector2 pos, System.Action onPlay)
+        {
+            var c = Card(menu.transform, "Mode_" + title, accent, 1f, true);
+            Place(c.rectTransform, new Vector2(0f, 0.5f), pos, new Vector2(600f, 470f), new Vector2(0f, 0.5f));
+            var b = c.gameObject.AddComponent<Button>();
+            b.onClick.AddListener(() => { Sfx.Play("beep", 0.5f, 1.4f); onPlay(); });
+            c.gameObject.AddComponent<UIPressScale>();
+            // Big faint chevrons as card art.
+            var art = Txt(c.transform, ">>>", 260, new Color(accent.r, accent.g, accent.b, 0.08f), TextAnchor.MiddleRight);
+            art.fontStyle = FontStyle.BoldAndItalic;
+            Place(art.rectTransform, new Vector2(1f, 1f), new Vector2(10f, -150f), new Vector2(600f, 300f), new Vector2(1f, 0.5f));
+            var t = Txt(c.transform, title, 64, Color.white, TextAnchor.UpperLeft);
+            t.fontStyle = FontStyle.BoldAndItalic;
+            t.lineSpacing = 0.85f;
+            Place(t.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -40f), new Vector2(540f, 150f), new Vector2(0f, 1f));
+            var d = Txt(c.transform, desc, 24, Dim60, TextAnchor.UpperLeft, FontStyle.Normal);
+            Place(d.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -200f), new Vector2(520f, 80f), new Vector2(0f, 1f));
+            var best = Txt(c.transform, "", 26, Palette.Gold, TextAnchor.MiddleLeft);
+            Place(best.rectTransform, new Vector2(0f, 0f), new Vector2(36f, 140f), new Vector2(520f, 40f), new Vector2(0f, 0.5f));
+            var strip = Img(c.transform, "Play", accent);
+            strip.rectTransform.anchorMin = new Vector2(0f, 0f); strip.rectTransform.anchorMax = new Vector2(1f, 0f);
+            strip.rectTransform.pivot = new Vector2(0.5f, 0f); strip.rectTransform.sizeDelta = new Vector2(0f, 92f);
+            strip.rectTransform.anchoredPosition = Vector2.zero;
+            var pt = Txt(strip.transform, "PLAY  >", 40, new Color(0.02f, 0.04f, 0.08f));
+            pt.fontStyle = FontStyle.BoldAndItalic;
+            Stretch(pt.rectTransform);
+            return best;
         }
 
         void BuildScan()
@@ -376,8 +482,8 @@ namespace Aronex
             hitMarker.SetActive(false);
 
             // Top-left: pause/quit + wave card
-            SmallBtn(hud.transform, "QUIT", new Color(0.7f, 0.7f, 0.75f), new Vector2(0f, 1f), new Vector2(95f, -60f), new Vector2(150f, 74f),
-                () => GameManager.I.Quit());
+            var pauseBtn = FlatBtn(hud.transform, "II", new Color(0f, 0f, 0f, 0.45f), Color.white, new Vector2(0f, 1f), new Vector2(80f, -60f), new Vector2(96f, 80f), 34, OpenPause);
+            Glow(pauseBtn.GetComponent<Image>(), Color.white, 1.5f);
             waveCard = Img(hud.transform, "WaveCard", Palette.Panel).gameObject;
             Place((RectTransform)waveCard.transform, new Vector2(0f, 1f), new Vector2(190f, -22f), new Vector2(330f, 120f), new Vector2(0f, 1f));
             waveText = Txt(waveCard.transform, "WAVE 1", 44, Color.white, TextAnchor.UpperLeft);
@@ -541,11 +647,12 @@ namespace Aronex
 
         void ShowOnly(GameObject screen)
         {
-            foreach (var s in new[] { menu, armory, scan, hud, over, lobby, calib, results, editor })
+            foreach (var s in new[] { menu, armory, scan, hud, over, lobby, calib, results, editor, settingsScreen })
                 if (s != null) s.SetActive(s == screen);
             controlsRoot.SetActive(screen == hud || screen == editor);
             SetControlsEditMode(screen == editor);
-            if (screen != armory) SetPreview(false);
+            if (screen != armory && screen != menu) SetPreview(false);
+            if (pauseRoot != null && screen != hud) ClosePause();
             if (screen != hud) SetScope(false);
         }
 
@@ -587,20 +694,45 @@ namespace Aronex
         {
             if (levelText == null) return;
             int lvl = Progression.Level;
-            levelText.text = "LEVEL " + lvl;
+            levelText.text = lvl.ToString();
             bool max = lvl >= Progression.MaxLevel;
             xpText.text = max ? "MAX LEVEL" : Progression.XP + " / " + Progression.XPToNext(lvl) + " XP";
             SetFill(xpFill, max ? 1f : Progression.XP / (float)Progression.XPToNext(lvl));
-            menuCoins.text = Economy.Coins + (Economy.Coins == 1 ? " COIN" : " COINS");
+            menuCoins.text = Economy.Coins.ToString();
             int bz = Progression.BestWave(GameMode.ZombieSurvival);
             int bd = Progression.BestWave(GameMode.DroneAssault);
-            zombieBest.text = bz > 0 ? "Best: wave " + bz : "Survive endless waves of the dead";
-            droneBest.text = bd > 0 ? "Best: wave " + bd + " / " + GameManager.DroneWaves : "Clear 10 waves of attack drones";
+            zombieBest.text = bz > 0 ? "BEST  WAVE " + bz : "NEW";
+            droneBest.text = bd > 0 ? "BEST  WAVE " + bd + " / " + GameManager.DroneWaves : "NEW";
+            RefreshShowcase();
             armoryEquipped.text = "Gun: " + Economy.Equipped.name + "   Skin: " + Progression.Equipped.name;
             bool desktop = ARRig.I != null && ARRig.I.Desktop;
             hintText.text = desktop
                 ? "PC TEST MODE   WASD move  -  right-drag look  -  click fire  -  E aim  -  R reload  -  G grenade  -  Q swap" + (Application.isEditor ? "  -  F9 +1000 XP  -  F10 +100 coins" : "")
-                : "Play in a clear space. Watch your surroundings.";
+                : ARRig.I != null && ARRig.I.CameraDenied ? "Camera access is off. Open SETTINGS to allow it."
+                : "Play in a clear space and watch your surroundings. Walls and furniture are real cover.";
+        }
+
+        void RefreshShowcase()
+        {
+            if (menuGunName == null) return;
+            var w = Economy.Equipped;
+            var up = Economy.Upgraded(w);
+            var r = Rarity(w);
+            menuGunName.text = w.name;
+            menuGunKind.text = w.kind + "   -   SKIN: " + Progression.EquippedFor(w.id).name.ToUpper();
+            menuRarity.color = r.color;
+            menuRarityText.text = r.name;
+            for (int i = menuStats.childCount - 1; i >= 0; i--) Destroy(menuStats.GetChild(i).gameObject);
+            StatLine(menuStats, "DAMAGE", Mathf.RoundToInt(up.damage * up.pellets).ToString(), up.damage * up.pellets / 150f, 0f, 492f, r.color);
+            StatLine(menuStats, "FIRE RATE", Mathf.RoundToInt(60f / up.interval) + " RPM", 1f / up.interval / 13f, -56f, 492f, r.color);
+            StatLine(menuStats, "MAGAZINE", up.mag.ToString(), up.mag / 32f, -112f, 492f, r.color);
+            if (menu.activeSelf)
+            {
+                previewSkin = null;
+                SetPreview(true);
+                LoadPreview(w);
+                menuGunImg.texture = previewRT;
+            }
         }
 
         public void ShowGameOver(bool victory, GameMode mode, int wave, int kills, int score, int xp, int coins, int prevLevel, int newLevel, List<GunSkin> unlocked, bool newBest)
@@ -721,7 +853,7 @@ namespace Aronex
                 bool showSkip = ARRig.I != null && !ARRig.I.Desktop && ARRig.I.ScanTime > 5f;
                 if (skipButton.activeSelf != showSkip) skipButton.SetActive(showSkip);
             }
-            if (armory.activeSelf) UpdateArmory(dt);
+            if (armory.activeSelf || menu.activeSelf) UpdateArmory(dt);
             if (lobby.activeSelf) UpdateLobby();
             if (calib.activeSelf) UpdateCalibrate();
             if (results.activeSelf) UpdateResults();

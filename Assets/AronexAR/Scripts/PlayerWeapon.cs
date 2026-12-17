@@ -51,6 +51,8 @@ namespace Aronex
         public void ReleaseFire() => FireHeld = false;
         public void SetAim(bool on) => adsTarget = on;
         public void ToggleAim() => adsTarget = !adsTarget;
+        /// <summary>Snaps the gun back to the centre of the view (pause menu).</summary>
+        public void Recenter() => firstFrame = true;
 
         readonly List<WeaponDef> slots = new List<WeaponDef>();
         readonly List<int> ammo = new List<int>();
@@ -184,12 +186,15 @@ namespace Aronex
         {
             switch (n)
             {
-                case "Metal": return Mats.Lit(new Color(0.2f, 0.205f, 0.215f), 0.8f, 0.62f);
-                case "Polymer": return s.pattern != SkinPattern.Solid ? PatternMat(s, true) : Mats.Lit(new Color(0.085f, 0.088f, 0.095f), 0.05f, 0.32f);
+                // Textured: machined steel, stippled polymer, worn paint (see GunSurface).
+                case "Metal": return GunSurface.Get(GunSurface.Kind.Steel, new Color(0.24f, 0.245f, 0.255f), 0.85f, 0.6f);
+                case "Polymer":
+                    return s.pattern != SkinPattern.Solid ? PatternMat(s, true)
+                        : GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.1f, 0.102f, 0.11f), 0.02f, 0.3f);
                 // Default skin = real-world black finish; other skins recolour the receiver / slide.
                 case "Accent":
-                    if (s.id == "standard") return Mats.Lit(new Color(0.12f, 0.122f, 0.13f), 0.35f, 0.48f);
-                    return s.pattern != SkinPattern.Solid ? PatternMat(s, false) : Mats.Lit(s.body, 0.3f, 0.45f);
+                    if (s.id == "standard") return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.14f, 0.142f, 0.15f), 0.4f, 0.5f);
+                    return s.pattern != SkinPattern.Solid ? PatternMat(s, false) : GunSurface.Get(GunSurface.Kind.Finish, s.body, 0.3f, 0.48f);
                 case "Glove": return Mats.Lit(new Color(0.1f, 0.1f, 0.105f), 0f, 0.18f);
                 case "Sleeve": return Mats.Lit(new Color(0.27f, 0.29f, 0.22f), 0f, 0.1f);
                 case "Glass": return Mats.Alpha(new Color(0.35f, 0.75f, 0.9f, 0.28f));
@@ -213,11 +218,9 @@ namespace Aronex
         {
             string key = s.id + (darker ? "_d" : "");
             if (patternMats.TryGetValue(key, out var m) && m != null) return m;
-            m = new Material(Mats.Lit(Color.white, 0.2f, 0.4f));
-            m.mainTexture = PatternTex(s);
-            m.color = darker ? new Color(0.72f, 0.72f, 0.72f) : Color.white;
-            m.SetFloat("_Metallic", s.pattern == SkinPattern.Carbon ? 0.35f : 0.1f);
-            m.SetFloat("_Glossiness", s.pattern == SkinPattern.Carbon ? 0.62f : 0.35f);
+            bool carbon = s.pattern == SkinPattern.Carbon;
+            m = GunSurface.Get(carbon ? GunSurface.Kind.Finish : darker ? GunSurface.Kind.Polymer : GunSurface.Kind.Finish,
+                darker ? new Color(0.72f, 0.72f, 0.72f) : Color.white, carbon ? 0.35f : 0.1f, carbon ? 0.62f : 0.38f, PatternTex(s), key);
             patternMats[key] = m;
             return m;
         }
@@ -806,10 +809,12 @@ namespace Aronex
 
             // --- motion from the phone (sway, bob, lean, crouch) ---
             if (firstFrame) { lagRot = ct.rotation; prevCamPos = ct.position; velS = Vector3.zero; firstFrame = false; }
-            lagRot = Quaternion.Slerp(lagRot, ct.rotation, 1f - Mathf.Exp(-11f * dt));
+            // Sway setting (0 off .. 2 heavy): how far the gun trails and swings behind your real hand motion.
+            float sw = Settings.Sway;
+            lagRot = Quaternion.Slerp(lagRot, ct.rotation, 1f - Mathf.Exp(-(12f - sw * 3f) * dt));
             Vector3 lagE = (Quaternion.Inverse(ct.rotation) * lagRot).eulerAngles;
             lagE = new Vector3(Mathf.DeltaAngle(0, lagE.x), Mathf.DeltaAngle(0, lagE.y), Mathf.DeltaAngle(0, lagE.z));
-            lagE = Vector3.ClampMagnitude(lagE, 9f);
+            lagE = Vector3.ClampMagnitude(lagE, 6f + 12f * sw) * Mathf.Min(1f, sw * 1.5f);
             Vector3 v = dt > 0f ? (ct.position - prevCamPos) / dt : Vector3.zero;
             prevCamPos = ct.position;
             if (v.sqrMagnitude > 25f) v = Vector3.zero; // tracking jump
@@ -817,6 +822,7 @@ namespace Aronex
             Vector3 lv = Quaternion.Inverse(ct.rotation) * velS;
             float aim = ads;
             float steady = Mathf.Lerp(1f, 0.3f, aim);
+            float gain = 0.55f + 0.45f * sw;   // 1.0 at NORMAL
 
             float spd = new Vector2(velS.x, velS.z).magnitude;
             float walk = Mathf.Clamp01((spd - 0.12f) / 0.9f);
@@ -902,12 +908,12 @@ namespace Aronex
             // --- compose onto the pivot, rotating around the gun's centre ---
             Vector3 centre = model.localPosition + model.localRotation * new Vector3(0f, -0.03f, 0.12f);
             Quaternion rot =
-                Quaternion.Euler(lagE.x * 0.55f * steady - kickPitch * 0.9f - lv.y * 3f * steady,
-                                 lagE.y * 0.55f * steady + kickYaw,
-                                 lagE.z * 0.4f * steady + lagE.y * 0.25f * steady) *
+                Quaternion.Euler(lagE.x * gain * steady - kickPitch * 0.9f - lv.y * 3f * steady * gain,
+                                 lagE.y * gain * steady + kickYaw,
+                                 lagE.z * 0.6f * gain * steady + lagE.y * (0.25f + 0.3f * sw) * steady) *
                 Quaternion.Euler(extraRot);
-            Vector3 pos = new Vector3(-lagE.y * 0.0012f, lagE.x * 0.0012f, 0f) * steady
-                          - Vector3.ClampMagnitude(lv * 0.016f, 0.03f) * steady
+            Vector3 pos = new Vector3(-lagE.y * 0.0016f, lagE.x * 0.0016f, 0f) * steady * gain
+                          - Vector3.ClampMagnitude(lv * (0.012f + 0.012f * sw), 0.025f + 0.02f * sw) * steady
                           + bob + new Vector3(0f, breathe, 0f)
                           + new Vector3(0f, rk * 0.004f, -rk * 0.035f * Mathf.Lerp(1f, 0.6f, a) * Mathf.Clamp(w.kick / 3f, 0.6f, 2.2f))
                           + extraPos;

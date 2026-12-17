@@ -12,6 +12,7 @@ namespace Aronex
 
             gameObject.AddComponent<ARRig>();
             gameObject.AddComponent<GameManager>();
+            gameObject.AddComponent<World>();
             Sfx.Init(gameObject);
             gameObject.AddComponent<PlayerHealth>();
             gameObject.AddComponent<PlayerWeapon>();
