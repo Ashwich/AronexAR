@@ -37,6 +37,8 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         with:
           unityVersion: 6000.7.0f1
+          # game-ci images for Unity 6.7 are published with the "-4" suffix; unity-builder@v4 looks for "-3".
+          customImage: unityci/editor:ubuntu-6000.7.0f1-ios-4
           targetPlatform: iOS
           buildMethod: AronexEditor.AronexSetup.BuildiOS
       - uses: actions/upload-artifact@v4

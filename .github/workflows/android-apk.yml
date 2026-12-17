@@ -1,0 +1,42 @@
+# Builds the Android APK in the cloud (the dev laptop has too little RAM for Gradle).
+# Runs on every push to main and from the Actions tab; download the APK from the run's "Artifacts".
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Assets/**', 'Packages/**', 'ProjectSettings/**', '.github/workflows/android-apk.yml']
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          large-packages: false
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Android-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.7.0f1
+          customImage: unityci/editor:ubuntu-6000.7.0f1-android-4
+          targetPlatform: Android
+          buildMethod: AronexEditor.AronexSetup.BuildAndroid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AronexAR-apk
+          path: Builds/AronexAR.apk
+          retention-days: 14
