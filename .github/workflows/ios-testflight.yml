@@ -42,6 +42,11 @@ jobs:
           customImage: unityci/editor:ubuntu-6000.7.0f1-ios-4
           targetPlatform: iOS
           buildMethod: AronexEditor.AronexSetup.BuildiOS
+      # Without UNITY_XR_ARKIT_LOADER_ENABLED (ProjectSettings) batch builds silently ship without ARKit.
+      - name: Check ARKit is in the build
+        run: |
+          find Builds/iOS -name "libUnityARKit.a" | grep . || { echo "::error::ARKit native library missing"; exit 1; }
+          grep -rq "UnityARKit_Version_AtLeast11_0" Builds/iOS/Il2CppOutputProject/Source || { echo "::error::ARKit C# bindings compiled out"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: xcode-project
