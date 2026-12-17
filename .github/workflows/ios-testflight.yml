@@ -1,0 +1,63 @@
+# Builds Aronex AR for iPhone and uploads it to TestFlight.
+# Run it from the GitHub "Actions" tab (workflow_dispatch). Setup steps: IOS_TESTFLIGHT.md
+#
+# Secrets needed (Settings > Secrets and variables > Actions):
+#   UNITY_LICENSE / UNITY_EMAIL / UNITY_PASSWORD     - your Unity account (Personal licence is fine)
+#   APPLE_TEAM_ID                                    - 10-character Apple Developer team id
+#   ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8          - App Store Connect API key (App Manager role); P8 as plain text
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unity-ios:
+    name: Unity -> Xcode project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-iOS-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        with:
+          unityVersion: 6000.7.0f1
+          targetPlatform: iOS
+          buildMethod: AronexEditor.AronexSetup.BuildiOS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project
+          path: Builds/iOS
+          retention-days: 3
+
+  testflight:
+    name: Xcode -> TestFlight
+    needs: unity-ios
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xcode-project
+          path: Builds/iOS
+      - name: Build, sign and upload
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          cd Tools/ios
+          bundle install
+          bundle exec fastlane beta
