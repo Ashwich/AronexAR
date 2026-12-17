@@ -31,7 +31,10 @@ platform :ios do
     profile_name = "Aronex AR AppStore CI"
 
     project = File.expand_path("../../../Builds/iOS/Unity-iPhone.xcodeproj", __dir__)
-    # The build number is already set by AronexSetup.BuildiOS from BUILD_NUMBER.
+    # Build number = workflow run number (game-ci does not pass BUILD_NUMBER into the Unity container).
+    # Apple needs it to grow with every upload; build "0" was the first manual upload.
+    set_info_plist_value(path: File.expand_path("../../../Builds/iOS/Info.plist", __dir__),
+                         key: "CFBundleVersion", value: (ENV["BUILD_NUMBER"] || "1"))
     update_code_signing_settings(path: project, use_automatic_signing: false, team_id: ENV["APPLE_TEAM_ID"],
       targets: ["Unity-iPhone"], code_sign_identity: "Apple Distribution", profile_name: profile_name)
     # The framework target is signed when it is embedded; it takes no profile.
