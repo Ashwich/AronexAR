@@ -141,8 +141,8 @@ def parts(g):
 # trig: trigger centre; grip: angle the grip leans back (deg); sup: where the support hand holds (underside of the fore-end)
 # hip / ads: eye positions; muzzle; eject.  kind: which source hand is used for the right hand.
 SPEC = {
-    "m4": dict(kind="rifle", trig=(-0.0035, -0.094, -0.023), grip=29, sup=(0, 0.140, 0.018), mag=(-0.002, -0.009, -0.15), hip=(-0.105, -0.330, 0.130), ads=(0, -0.235, 0.094), muzzle=(0, 0.436, 0.045), eject=(0.026, -0.03, 0.045)),
-    "scar": dict(kind="rifle", trig=(0, -0.132, -0.040), grip=25, sup=(0, 0.13, -0.004), mag=(0, -0.030, -0.175), hip=(-0.105, -0.400, 0.130), ads=(0, -0.335, 0.1225), muzzle=(0, 0.468, 0.022), eject=(0.028, -0.02, 0.03)),
+    "m4": dict(kind="rifle", trig=(-0.0035, -0.094, -0.023), grip=29, sup=(0, 0.140, 0.018), mag=(-0.002, -0.009, -0.15), hip=(-0.105, -0.330, 0.130), ads=(-0.003, -0.3, 0.11), muzzle=(0, 0.436, 0.045), eject=(0.026, -0.03, 0.045)),
+    "scar": dict(kind="rifle", trig=(0, -0.132, -0.040), grip=25, sup=(0, 0.13, -0.004), mag=(0, -0.030, -0.175), hip=(-0.105, -0.400, 0.130), ads=(-0.018, -0.37, 0.1215), muzzle=(0, 0.468, 0.022), eject=(0.028, -0.02, 0.03)),
     "m248": dict(kind="rifle", trig=(0, -0.133, 0.012), grip=20, sup=(0, 0.130, 0.040), mag=(0, -0.03, -0.09), hip=(-0.125, -0.470, 0.215), ads=(0, -0.45, 0.228), muzzle=(0, 0.522, 0.121), eject=(0.035, -0.10, 0.10)),
     "ar7": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.320, -0.024), mag=(0, 0.125, -0.21), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.065), muzzle=(0, 0.657, 0), eject=(0.018, 0.085, 0.008)),
     "vx9": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.158, -0.050), mag=(0, 0.10, -0.19), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.058), muzzle=(0, 0.347, -0.004), eject=(0.02, 0.08, 0.008)),
