@@ -222,7 +222,8 @@ namespace Aronex
 
         static RigModel Add(RigModel gun, string partName, string id, Vector3 at, Quaternion rot, Vector3 scale, Fitting f)
         {
-            var part = gun.Part(partName) ?? gun.Part("Body");
+            var part = gun.Part(partName);
+            if (part == null) part = gun.Part("Body");
             if (part == null) return null;
             var m = RigModel.Create(id, part, id);
             if (m == null) return null;

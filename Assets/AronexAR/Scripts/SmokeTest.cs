@@ -218,7 +218,8 @@ namespace Aronex
                 yield return Wait(1.4f);
                 // Half-full reload is quick; the empty one is photographed all the way through.
                 Time.timeScale = 1f;
-                while (pw.Ammo > 0) { pw.PressFire(); yield return null; pw.ReleaseFire(); if (pw.Reloading) break; }
+                for (int guard = 0; pw.Ammo > 0 && guard < 600; guard++) { pw.PressFire(); yield return null; pw.ReleaseFire(); if (pw.Reloading) break; }
+                if (pw.Ammo > 0 && !pw.Reloading) { errors++; log.AppendLine("[gun] ERROR " + id + " would not fire"); }
                 pw.ReleaseFire();
                 float len = def.shellReload ? 2.2f : def.reload * 1.35f, from = Time.time;
                 while (!pw.Reloading && Time.time < from + 3f) yield return null;

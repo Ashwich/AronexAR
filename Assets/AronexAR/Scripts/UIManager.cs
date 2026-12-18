@@ -903,7 +903,8 @@ namespace Aronex
         public void SetScope(bool on, AttDef optic = null, float alpha = 1f)
         {
             if (scopeRoot == null) return;
-            var cg = scopeRoot.GetComponent<CanvasGroup>() ?? scopeRoot.AddComponent<CanvasGroup>();
+            var cg = scopeRoot.GetComponent<CanvasGroup>();
+            if (cg == null) cg = scopeRoot.AddComponent<CanvasGroup>();
             cg.alpha = alpha;
             cg.blocksRaycasts = false; cg.interactable = false;
             if (on && optic != null && reticles != null)
