@@ -64,7 +64,7 @@ namespace Aronex
         RenderTexture frame, detRT, lmRT;
         Material affine;
         float[,] anchors;
-        bool workers, busy;
+        bool workers;
         int failures, frameNo, lmOut = -1, flagOut = -1;
         float nextRun;
         bool haveTrack; Vector2 trackC, trackTop;   // region to look at next time (frame pixels, y down)
@@ -122,52 +122,51 @@ namespace Aronex
             if (lmRT != null) lmRT.Release();
         }
 
+        // One step per frame: start a model, read its result next frame (the GPU has finished by then).
+        // No async reads: those did not always come back.
+        int step;            // 0 idle, 1 detector running, 2 body model running
+        float t0;
+        float detK, detOx, detOy;
+        Vector3 lmAx, lmAy;
+
         void Update()
         {
-            if (busy && Time.realtimeSinceStartup - busySince > 2f)
-            {
-                // A run never finished (a GPU read that did not come back): drop it and start again.
-                runId++; busy = false; failures++; haveTrack = false; syncReads = true;
-                Info = "stalled at " + DbgStage;
-            }
-            if (!Working || busy) return;
-            if (!Active && TestImage == null) { body = null; shown = null; haveTrack = false; return; }
-            if (Time.time < nextRun) return;
-            nextRun = Time.time + 0.06f;
-            Run();
-        }
-
-        int runId;
-        bool syncReads;   // after a stalled read: read results directly
-        float busySince;
-
-        async void Run()
-        {
-            busy = true;
-            busySince = Time.realtimeSinceStartup;
-            int myRun = ++runId;
-            float t0 = Time.realtimeSinceStartup;
+            if (!Working) return;
+            if (!Active && TestImage == null) { body = null; shown = null; haveTrack = false; step = 0; return; }
             try
             {
+                if (step == 1)
+                {
+                    step = 0;
+                    DbgStage = "detector read";
+                    if (!ReadDetector()) { haveTrack = false; body = null; return; }
+                    StartBody();
+                    return;
+                }
+                if (step == 2)
+                {
+                    step = 0;
+                    DbgStage = "body read";
+                    ReadBody();
+                    LastMs = (Time.realtimeSinceStartup - t0) * 1000f;
+                    return;
+                }
+                if (Time.time < nextRun) return;
+                nextRun = Time.time + 0.06f;
                 if (!Capture()) return;
                 frameNo++;
                 DbgRuns++;
+                t0 = Time.realtimeSinceStartup;
                 // Look for a person again every few runs (or when lost); otherwise follow the last one.
-                if (!haveTrack || frameNo % 5 == 0)
-                {
-                    bool found = await Detect();
-                    if (!found) { haveTrack = false; body = null; return; }
-                }
-                await Landmarks();
-                LastMs = (Time.realtimeSinceStartup - t0) * 1000f;
+                if (!haveTrack || frameNo % 5 == 0) StartDetector(); else StartBody();
             }
             catch (Exception e)
             {
+                step = 0;
                 failures++;
                 Info = "error: " + e.Message;
                 Debug.LogWarning("PeopleTracker " + Info);
             }
-            finally { if (myRun == runId) busy = false; }
         }
 
         /// <summary>The camera picture as it is on screen (or the test picture) into <see cref="frame"/>.</summary>
@@ -201,25 +200,25 @@ namespace Aronex
             TextureConverter.ToTensor(rt, tensor, new TextureTransform().SetTensorLayout(TensorLayout.NHWC));
         }
 
-        async Awaitable<bool> Detect()
+        void StartDetector()
         {
-            int myRun = runId;
-            float W = frame.width, H = frame.height, S = Mathf.Max(W, H), k = S / DetSize;
-            float ox = (W - S) * 0.5f, oy = (H - S) * 0.5f;
-            Sample(detRT, detIn, new Vector3(k, 0f, ox), new Vector3(0f, k, oy));
+            float W = frame.width, H = frame.height, S = Mathf.Max(W, H);
+            detK = S / DetSize; detOx = (W - S) * 0.5f; detOy = (H - S) * 0.5f;
+            Sample(detRT, detIn, new Vector3(detK, 0f, detOx), new Vector3(0f, detK, detOy));
             DbgStage = "detector";
             det.Schedule(detIn);
+            step = 1;
+        }
+
+        bool ReadDetector()
+        {
+            float W = frame.width, H = frame.height, k = detK, ox = detOx, oy = detOy;
             var a = det.PeekOutput(0) as Tensor<float>;
             var b = det.PeekOutput(1) as Tensor<float>;
             if (a.shape[a.shape.rank - 1] != 12) { var t = a; a = b; b = t; }
-            if (syncReads) await Awaitable.NextFrameAsync();
-            using var boxesT = syncReads ? a.ReadbackAndClone() : await a.ReadbackAndCloneAsync();
-            DbgStage = "detector boxes read";
-            using var scoresT = syncReads ? b.ReadbackAndClone() : await b.ReadbackAndCloneAsync();
-            DbgStage = "detector read";
-            if (myRun != runId) return false;   // too slow: the watchdog gave up on this run
-            var boxes = boxesT.DownloadToArray();
-            var scores = scoresT.DownloadToArray();
+            float[] boxes, scores;
+            using (var boxesT = a.ReadbackAndClone()) boxes = boxesT.DownloadToArray();
+            using (var scoresT = b.ReadbackAndClone()) scores = scoresT.DownloadToArray();
 
             // Best person, preferring one whose box covers the middle of the screen (the one being aimed at).
             int best = -1, bestMid = -1; float bs = 0f, bms = 0f;
@@ -249,20 +248,25 @@ namespace Aronex
             return true;
         }
 
-        async Awaitable Landmarks()
+        void StartBody()
         {
-            int myRun = runId;
             Vector2 c = trackC, u = trackTop - trackC;
             float r = 1.25f * u.magnitude;
             if (r < 4f) { haveTrack = false; body = null; return; }
             u /= u.magnitude;
             Vector2 yd = -u, xd = new Vector2(yd.y, -yd.x);
             float s = r / (LmSize * 0.5f), h = LmSize * 0.5f;
-            var ax = new Vector3(xd.x * s, yd.x * s, c.x - h * s * (xd.x + yd.x));
-            var ay = new Vector3(xd.y * s, yd.y * s, c.y - h * s * (xd.y + yd.y));
-            Sample(lmRT, lmIn, ax, ay);
+            lmAx = new Vector3(xd.x * s, yd.x * s, c.x - h * s * (xd.x + yd.x));
+            lmAy = new Vector3(xd.y * s, yd.y * s, c.y - h * s * (xd.y + yd.y));
+            Sample(lmRT, lmIn, lmAx, lmAy);
             DbgStage = "body model";
             lm.Schedule(lmIn);
+            step = 2;
+        }
+
+        void ReadBody()
+        {
+            var ax = lmAx; var ay = lmAy;
             if (lmOut < 0)
             {
                 for (int i = 0; ; i++)
@@ -276,11 +280,8 @@ namespace Aronex
                 }
                 if (lmOut < 0) throw new Exception("no landmark output");
             }
-            // Direct read: the asynchronous read of these outputs never finished on some GPUs. They are tiny
-            // (195 + 1 numbers) and the body model is small, so waiting for it costs a few milliseconds.
-            await Awaitable.NextFrameAsync();
-            if (myRun != runId) return;
-            using var lmT = (lm.PeekOutput(lmOut) as Tensor<float>).ReadbackAndClone();
+            float[] v;
+            using (var lmT = (lm.PeekOutput(lmOut) as Tensor<float>).ReadbackAndClone()) v = lmT.DownloadToArray();
             float flag = 1f;
             if (flagOut >= 0)
             {
@@ -288,8 +289,6 @@ namespace Aronex
                 flag = fT.DownloadToArray()[0];
                 if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
             }
-            DbgStage = "body read";
-            var v = lmT.DownloadToArray();
             DbgFlag = flag;
             if (flag < 0.5f) { haveTrack = false; body = null; return; }
 
