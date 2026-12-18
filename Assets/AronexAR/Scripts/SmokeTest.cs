@@ -83,6 +83,19 @@ namespace Aronex
             Debug.Log("[Smoke] " + s);
         }
 
+        void SaveRT(RenderTexture r, string name)
+        {
+            if (r == null) return;
+            var prev = RenderTexture.active;
+            RenderTexture.active = r;
+            var t = new Texture2D(r.width, r.height, TextureFormat.RGB24, false);
+            t.ReadPixels(new Rect(0, 0, r.width, r.height), 0, 0);
+            t.Apply();
+            RenderTexture.active = prev;
+            File.WriteAllBytes(Path.Combine(outDir, name + ".jpg"), t.EncodeToJPG(90));
+            Destroy(t);
+        }
+
         void Shot(string name)
         {
             const int w = 1280, h = 720;
@@ -526,6 +539,9 @@ namespace Aronex
                 fake.lastSeen = Time.time;
                 var b = PeopleTracker.I.Seen;
                 log.AppendLine("[pose] after run: " + PeopleTracker.I.Info + "  last run " + PeopleTracker.I.LastMs.ToString("0") + " ms");
+                var tr = PeopleTracker.I;
+                log.AppendLine("[pose] runs " + tr.DbgRuns + ", detections " + tr.DbgDetections + ", best detector score " + tr.DbgScore.ToString("0.000") + ", body flag " + tr.DbgFlag.ToString("0.000") + ", last stage " + tr.DbgStage);
+                SaveRT(tr.DbgFrame, "23x_frame"); SaveRT(tr.DbgDet, "23y_detector_input"); SaveRT(tr.DbgLm, "23z_body_input");
                 if (b == null) { errors++; log.AppendLine("[pose] ERROR no person found in the test photo"); }
                 else
                 {

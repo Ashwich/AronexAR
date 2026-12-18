@@ -45,6 +45,11 @@ namespace Aronex
         /// <summary>The models loaded and run on this phone.</summary>
         public bool Working => workers && failures < 6;
         public float LastMs { get; private set; }
+        // play-test diagnostics
+        public float DbgScore, DbgFlag; public int DbgRuns, DbgDetections; public string DbgStage = "";
+        public RenderTexture DbgFrame => frame;
+        public RenderTexture DbgDet => detRT;
+        public RenderTexture DbgLm => lmRT;
         public string Info { get; private set; } = "";
 
         Body body;            // latest result (null when nobody is seen)
@@ -134,6 +139,7 @@ namespace Aronex
             {
                 if (!Capture()) return;
                 frameNo++;
+                DbgRuns++;
                 // Look for a person again every few runs (or when lost); otherwise follow the last one.
                 if (!haveTrack || frameNo % 5 == 0)
                 {
@@ -188,12 +194,15 @@ namespace Aronex
             float W = frame.width, H = frame.height, S = Mathf.Max(W, H), k = S / DetSize;
             float ox = (W - S) * 0.5f, oy = (H - S) * 0.5f;
             Sample(detRT, detIn, new Vector3(k, 0f, ox), new Vector3(0f, k, oy));
+            DbgStage = "detector";
             det.Schedule(detIn);
             var a = det.PeekOutput(0) as Tensor<float>;
             var b = det.PeekOutput(1) as Tensor<float>;
             if (a.shape[a.shape.rank - 1] != 12) { var t = a; a = b; b = t; }
             using var boxesT = await a.ReadbackAndCloneAsync();
+            DbgStage = "detector boxes read";
             using var scoresT = await b.ReadbackAndCloneAsync();
+            DbgStage = "detector read";
             var boxes = boxesT.DownloadToArray();
             var scores = scoresT.DownloadToArray();
 
@@ -212,7 +221,11 @@ namespace Aronex
                 if ((mx - hx) * (mx - hx) + (my - hy) * (my - hy) < rad * rad && sc > bms) { bms = sc; bestMid = i; }
             }
             if (bestMid >= 0) best = bestMid;
+            float top = 0f;
+            for (int i = 0; i < Anchors; i++) top = Mathf.Max(top, scores[i]);
+            DbgScore = 1f / (1f + Mathf.Exp(-Mathf.Clamp(top, -80f, 80f)));
             if (best < 0) return false;
+            DbgDetections++;
             float ax0 = anchors[best, 0] * DetSize, ay0 = anchors[best, 1] * DetSize;
             Vector2 F(float x, float y) => new Vector2(x * k + ox, y * k + oy);
             trackC = F(ax0 + boxes[best * 12 + 4], ay0 + boxes[best * 12 + 5]);     // middle of the hips
@@ -232,6 +245,7 @@ namespace Aronex
             var ax = new Vector3(xd.x * s, yd.x * s, c.x - h * s * (xd.x + yd.x));
             var ay = new Vector3(xd.y * s, yd.y * s, c.y - h * s * (xd.y + yd.y));
             Sample(lmRT, lmIn, ax, ay);
+            DbgStage = "body model";
             lm.Schedule(lmIn);
             if (lmOut < 0)
             {
@@ -254,7 +268,9 @@ namespace Aronex
                 flag = fT.DownloadToArray()[0];
                 if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
             }
+            DbgStage = "body read";
             var v = lmT.DownloadToArray();
+            DbgFlag = flag;
             if (flag < 0.5f) { haveTrack = false; body = null; return; }
 
             float W = frame.width, H = frame.height;
