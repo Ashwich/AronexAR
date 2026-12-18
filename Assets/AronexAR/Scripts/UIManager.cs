@@ -484,8 +484,11 @@ namespace Aronex
                 Glow(l, new Color(0f, 0f, 0f), 1.5f);
                 crossLines[i] = l.rectTransform;
             }
-            var cdot = Img(crosshair, "Dot", Color.white);
-            cdot.rectTransform.sizeDelta = new Vector2(6f, 6f);
+            foreach (var l in crossLines) l.gameObject.SetActive(false);   // just a dot, no cross
+            var cdot = Img(crosshair, "Dot", new Color(1f, 0.15f, 0.1f, 0.95f));
+            cdot.sprite = circle;
+            cdot.rectTransform.sizeDelta = new Vector2(10f, 10f);
+            Glow(cdot, new Color(0f, 0f, 0f, 0.6f), 1.5f);
 
             hitMarker = NewRect("HitMarker", hud.transform).gameObject;
             Place((RectTransform)hitMarker.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(100f, 100f));

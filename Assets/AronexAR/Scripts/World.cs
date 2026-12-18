@@ -169,7 +169,7 @@ namespace Aronex
             Vector3 s = cam.WorldToScreenPoint(ray.origin + ray.direction);
             if (s.z <= 0f) return false;
             rayHits.Clear();
-            if (!I.rays.Raycast(new Vector2(s.x, s.y), rayHits, TrackableType.PlaneWithinPolygon | TrackableType.Depth | TrackableType.FeaturePoint)) return false;
+            if (!I.rays.Raycast(new Vector2(s.x, s.y), rayHits, TrackableType.PlaneWithinPolygon | TrackableType.Depth)) return false;
             var h = rayHits[0];
             if (h.distance > range || h.distance < 0.3f) return false;
             point = h.pose.position;

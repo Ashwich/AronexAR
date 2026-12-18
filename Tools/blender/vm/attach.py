@@ -38,7 +38,20 @@ def save(name, m, origin, markers, src=None, procedural=False):
     print("ATT", name, "tris", len(m["tri"]), f"{n / 1e3:.0f} KB", "size", (hi - lo).round(3), {k: np.round(v, 4).tolist() for k, v in mk.items()})
 
 
+def two_sided(m):
+    """Some optics cut from the gun models have faces that only show from one side (thin shells, flipped
+    normals): in the game you saw through parts of the tube. Add a back face for every face."""
+    n = len(m["p"]); out = dict(m)
+    for k, v in m.items():
+        if isinstance(v, np.ndarray) and len(v) == n and k != "tri":
+            out[k] = np.concatenate([v, -v if k == "n" else v])
+    out["tri"] = np.concatenate([m["tri"], m["tri"][:, ::-1] + n])
+    if "mi" in m: out["mi"] = np.concatenate([m["mi"], m["mi"]])
+    return out
+
+
 def optic(name, m, src, eye_mat):
+    m = two_sided(m)
     p = m["p"]; z0 = p[:, 2].min(); foot = p[p[:, 2] < z0 + 0.004]
     origin = np.array([(foot[:, 0].min() + foot[:, 0].max()) / 2, (p[:, 1].min() + p[:, 1].max()) / 2, z0])
     c = centre_of(m, eye_mat)

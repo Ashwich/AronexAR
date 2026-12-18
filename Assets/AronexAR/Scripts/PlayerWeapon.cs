@@ -673,6 +673,25 @@ namespace Aronex
             // Tracers leave the muzzle at the hip; when aiming they start on the sight line so they fly straight out.
             Vector3 start = Vector3.Lerp(MuzzleWorld(), ct.position + aim * 0.45f - ct.up * 0.03f, Ease(ads) * 0.9f);
             bool anyHit = false, anyStrong = false;
+            // Multiplayer: is the crosshair on a real person in the camera picture? (the reference way to hit)
+            personHit = -1f;
+            if (NetGame.Active)
+            {
+                float seen = ARRig.I.PersonAtCentre(w.pellets > 1 ? 0.06f : 0.035f);
+                if (seen >= 0f) personHit = seen;
+            }
+            personShotTarget = personHit > 0.15f ? NetGame.I.TargetInView(ct.position, aim) : null;
+            if (NetGame.Active && personHit < 0f)
+            {
+                // This phone can't find people in the picture (Android): a forgiving check on where they stand.
+                var t = NetGame.I.TargetInView(ct.position, aim);
+                if (t != null && t.avatar != null)
+                {
+                    Vector3 to = t.avatar.transform.position + Vector3.up * 1.1f - ct.position;
+                    float tol = Mathf.Atan2(0.55f, Mathf.Max(0.5f, to.magnitude)) * Mathf.Rad2Deg + 4f;
+                    if (Vector3.Angle(aim, to) < tol) personShotTarget = t;
+                }
+            }
             for (int p = 0; p < w.pellets; p++)
             {
                 Vector2 r = Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
@@ -742,6 +761,9 @@ namespace Aronex
 
         void AutoReload() => StartReload();
 
+        float personHit = -1f;                    // share of the crosshair circle that is a real person (-1 unknown)
+        NetGame.Player personShotTarget;          // who that person most likely is
+
         void ShootRay(Ray ray, WeaponDef w, Vector3 start, ref bool anyHit, ref bool anyStrong, bool tracer)
         {
             Vector3 end = ray.origin + ray.direction * Mathf.Min(w.range, 40f);   // a miss: the tracer fades out ahead
@@ -754,6 +776,24 @@ namespace Aronex
                 end = hit.point; normal = hit.normal; col = hit.collider;
             }
             bool enemyHit = false;
+            // A real person under the crosshair (seen by the camera) counts as a hit on that player.
+            if (personShotTarget != null && (col == null || col.GetComponent<PlayerHitbox>() == null))
+            {
+                float dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
+                if (col != null && hit.distance < dist - 0.6f) { }   // a wall in between still blocks it
+                else
+                {
+                    Vector3 at = ray.origin + ray.direction * dist;
+                    float dmg = w.damage * Random.Range(0.92f, 1.08f);
+                    if (NetGame.I.ShootPerson(personShotTarget, dmg))
+                    {
+                        VFX.DamageNumber(at, dmg, false);
+                        anyHit = true;
+                        if (tracer) VFX.Tracer(start, at, Color.Lerp(Skin.beam, FlashColor, 0.5f));
+                        return;
+                    }
+                }
+            }
             if (col != null)
             {
                 float falloff = Mathf.Lerp(1f, 0.55f, Mathf.InverseLerp(w.range * 0.3f, w.range, Vector3.Distance(ray.origin, end)));
@@ -784,7 +824,7 @@ namespace Aronex
                     if (!col.isTrigger && col.attachedRigidbody == null && col.GetComponentInParent<Enemy>() == null) VFX.BulletHole(end, normal, col.transform);
                 }
             }
-            else if (World.RealSurface(cam, ray, w.range, out var rp, out var rn))
+            else if (personHit <= 0.15f && World.RealSurface(cam, ray, w.range, out var rp, out var rn))
             {
                 end = rp;   // a real wall or table AR has not turned into a collider yet
                 VFX.Impact(rp, rn);

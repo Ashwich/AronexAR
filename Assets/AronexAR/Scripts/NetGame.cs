@@ -296,16 +296,19 @@ namespace Aronex
             switch (ph)
             {
                 case Phase.Lobby:
+                    ARRig.I.SetPeopleDetection(false);
                     Calibrated = false;
                     GameManager.I.MultiplayerLobby();
                     break;
                 case Phase.Setup:
                 case Phase.Countdown:
+                    ARRig.I.SetPeopleDetection(true);   // it takes a moment to start
                     CountdownEnd = Time.time + t;
                     Calibrated = false;
                     GameManager.I.MultiplayerCountdown();
                     break;
                 case Phase.Match:
+                    ARRig.I.SetPeopleDetection(true);
                     if (!IsHost) { matchEndAt = Time.time + t; TimeLeft = t; }
                     Feed.Clear();
                     foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; }
@@ -374,6 +377,30 @@ namespace Aronex
             var p = new Pkt(Msg.Ready, MyId, NextSeq());
             p.W.Write(Calibrated);
             SendReliable(p.Bytes, hostEp);
+        }
+
+        /// <summary>
+        /// The other player the shooter is most likely looking at: the alive opponent closest to the aim line
+        /// (positions are only roughly shared, so the nearest by angle wins). Null if there is none.
+        /// </summary>
+        public Player TargetInView(Vector3 eye, Vector3 aim)
+        {
+            Player best = null; float bestAng = 999f;
+            foreach (var p in Players.Values)
+            {
+                if (p.id == MyId || !p.alive || SameTeam(p)) continue;
+                float ang = p.avatar != null ? Vector3.Angle(aim, p.avatar.transform.position + Vector3.up * 1.2f - eye) : 90f;
+                if (ang < bestAng) { bestAng = ang; best = p; }
+            }
+            return best;
+        }
+
+        /// <summary>A shot that the camera saw land on a real person. False if it can't count (dead, shielded...).</summary>
+        public bool ShootPerson(Player target, float dmg)
+        {
+            if (target == null || !target.alive || CurPhase != Phase.Match) return false;
+            ReportHit(target.id, dmg, false);
+            return true;
         }
 
         // ================= host authority =================

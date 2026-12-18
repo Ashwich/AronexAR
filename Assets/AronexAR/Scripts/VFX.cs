@@ -270,7 +270,7 @@ namespace Aronex
             var go = new GameObject("BulletHole");
             go.transform.position = pos + normal.normalized * 0.003f;
             go.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-            float size = Random.Range(0.035f, 0.05f);
+            float size = Random.Range(0.026f, 0.036f);
             go.transform.localScale = Vector3.one * size / (holeSprite.rect.width / holeSprite.pixelsPerUnit);
             if (surface != null && Mathf.Abs(surface.lossyScale.x - 1f) < 0.01f && Mathf.Abs(surface.lossyScale.y - 1f) < 0.01f) go.transform.SetParent(surface, true);
             var r = go.AddComponent<SpriteRenderer>();

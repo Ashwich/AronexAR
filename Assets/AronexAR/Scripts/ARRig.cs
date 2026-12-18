@@ -204,10 +204,56 @@ namespace Aronex
         {
             var occ = Cam.GetComponent<AROcclusionManager>();
             if (occ == null) occ = Cam.gameObject.AddComponent<AROcclusionManager>();
+            peopleOcc = occ;
             occ.requestedEnvironmentDepthMode = EnvironmentDepthMode.Fastest;
             occ.requestedOcclusionPreferenceMode = OcclusionPreferenceMode.PreferEnvironmentOcclusion;
             occ.requestedHumanStencilMode = HumanSegmentationStencilMode.Disabled;
             occ.requestedHumanDepthMode = HumanSegmentationDepthMode.Disabled;
+        }
+
+        // ---------- People in the camera picture (multiplayer hits) ----------
+
+        AROcclusionManager peopleOcc;
+
+        /// <summary>True on phones that can find people in the camera picture (iPhone XS / A12 and newer).</summary>
+        public bool CanSeePeople =>
+            peopleOcc != null && peopleOcc.descriptor != null && peopleOcc.descriptor.humanSegmentationStencilImageSupported == Supported.Supported;
+
+        /// <summary>Multiplayer turns this on: ARKit marks which pixels of the camera picture are a person.</summary>
+        public void SetPeopleDetection(bool on)
+        {
+            if (Desktop || peopleOcc == null) return;
+            peopleOcc.requestedHumanStencilMode = on ? HumanSegmentationStencilMode.Fastest : HumanSegmentationStencilMode.Disabled;
+        }
+
+        /// <summary>
+        /// How much of a small circle around the middle of the screen is a real person (0..1), or -1 if this phone
+        /// can't tell. The screen centre is the centre of the camera picture whichever way the phone is held.
+        /// </summary>
+        public float PersonAtCentre(float radius = 0.035f)
+        {
+            if (Desktop || peopleOcc == null || !CanSeePeople) return -1f;
+            if (!peopleOcc.TryAcquireHumanStencilCpuImage(out var img)) return -1f;
+            using (img)
+            {
+                var pl = img.GetPlane(0);
+                var data = pl.data;
+                int w = img.width, h = img.height;
+                if (w <= 0 || h <= 0 || data.Length == 0) return -1f;
+                float rpx = radius * Mathf.Max(w, h);
+                int hits = 0, n = 0;
+                for (int iy = -3; iy <= 3; iy++)
+                    for (int ix = -3; ix <= 3; ix++)
+                    {
+                        if (ix * ix + iy * iy > 9) continue;
+                        int x = Mathf.Clamp(Mathf.RoundToInt(w * 0.5f + ix * rpx / 3f), 0, w - 1);
+                        int y = Mathf.Clamp(Mathf.RoundToInt(h * 0.5f + iy * rpx / 3f), 0, h - 1);
+                        int i = y * pl.rowStride + x * Mathf.Max(1, pl.pixelStride);
+                        if (i < data.Length && data[i] > 127) hits++;
+                        n++;
+                    }
+                return n > 0 ? (float)hits / n : 0f;
+            }
         }
 
         // ---------- Scope zoom ----------
