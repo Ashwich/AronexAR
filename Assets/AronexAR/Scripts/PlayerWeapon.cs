@@ -80,6 +80,11 @@ namespace Aronex
         Camera cam, vmCam;
         Transform pivot, model, muzzle, eject, slide, trigger, cylinder;
         RigModel rig, grenadeArm;
+        Attachments.Fitting fit;
+        GameObject laserDot;
+        bool Scoped => fit != null && fit.optic != null && fit.optic.overlay;
+        /// <summary>The optic on the gun in hands (iron sights if none).</summary>
+        public AttDef Optic => fit?.optic;
         Renderer roundR;
         readonly List<Renderer> shown = new List<Renderer>();   // everything the scope hides
         bool shownOn;
@@ -159,12 +164,14 @@ namespace Aronex
         }
 
         /// <summary>A gun without hands, for the armory, menu and card pictures.</summary>
-        public static GameObject MakeGun(string id, Transform parent, GunSkin skin)
+        public static GameObject MakeGun(string id, Transform parent, GunSkin skin, Attachments.Loadout fitted = null)
         {
             var m = RigModel.Create(id, parent, "Gun_" + id);
             if (m == null) return null;
             var round = m.Part("Round");            // loose rounds only exist while reloading
             if (round != null) DestroyImmediate(round.gameObject);
+            var w = Weapons.Get(id);
+            Attachments.FitModels(m, w, fitted ?? Attachments.Of(w));
             ApplyMaterials(m.gameObject, skin);
             return m.gameObject;
         }
@@ -227,6 +234,14 @@ namespace Aronex
         static Material GameMat(string n, GunSkin s, string gid)
         {
             if (n.StartsWith("P:")) return RigMats.Get(n.Substring(2), s);   // textured model
+            if (n.StartsWith("Q:")) return RigMats.Get(n.Substring(2));      // textured attachment: no gun skin
+            switch (n)   // attachments made from parts of painted guns: plain finishes
+            {
+                case "AMetal": return GunSurface.Get(GunSurface.Kind.Steel, new Color(0.2f, 0.205f, 0.215f), 0.8f, 0.55f);
+                case "APolymer": return GunSurface.Get(GunSurface.Kind.Polymer, new Color(0.075f, 0.077f, 0.085f), 0.02f, 0.3f);
+                case "AAccent": return GunSurface.Get(GunSurface.Kind.Finish, new Color(0.12f, 0.122f, 0.13f), 0.35f, 0.5f);
+                case "ABrass": return Mats.Lit(new Color(0.85f, 0.65f, 0.3f), 0.9f, 0.65f);
+            }
             switch (n)   // cartridges and loaders
             {
                 case "RBrass": return Mats.Lit(new Color(0.85f, 0.65f, 0.3f), 0.9f, 0.65f);
@@ -395,11 +410,13 @@ namespace Aronex
             if (rig == null) { model = null; return; }
             rig.AddArms();
             model = rig.transform;
+            fit = Attachments.FitModels(rig, w, Attachments.Of(Weapons.Get(w.id)));
             ApplyMaterials(model.gameObject, Skin);
             leftArm0 = rig.BoneIndex("L_arm_02");
             leftArm1 = rig.BoneIndex("R_arm_025");
 
             muzzle = Marker("muzzle"); eject = Marker("eject");
+            muzzle.localPosition += Vector3.forward * fit.muzzleShift;   // past the suppressor
             SetLayer(model.gameObject, VMLayer);
             trigger = rig.Part("Trigger"); cylinder = rig.Part("Cylinder");
             // What cycles on every shot: the slide, or a visible bolt that the empty reload starts with locked back.
@@ -416,6 +433,7 @@ namespace Aronex
                 else if (r.name == "Round") { roundR = r; r.enabled = false; }
                 else shown.Add(r);
             }
+            shown.AddRange(fit.renderers);
             shownOn = true;
             rig.Play("idle", 0f);
             rig.Sample(0f, 0f);
@@ -665,17 +683,18 @@ namespace Aronex
             if (NetGame.Active) NetGame.I.SendShotFx(start, ct.position + ct.forward * 30f);
 
             // Feedback
-            Sfx.Play(w.sound, w.mode == FireMode.Auto ? 0.6f : 0.8f, Random.Range(0.96f, 1.04f));
+            bool quiet = fit != null && fit.muzzleShift > 0f;
+            Sfx.Play(w.sound, (w.mode == FireMode.Auto ? 0.6f : 0.8f) * (quiet ? 0.4f : 1f), Random.Range(0.96f, 1.04f) * (quiet ? 1.15f : 1f));
             recoil = 1f;
             float k = w.kick * Mathf.Lerp(1f, 0.55f, ads);
             kickPitch += k * Random.Range(0.85f, 1.15f);
             kickYaw += Random.Range(-0.35f, 0.35f) * k;
             flashT = 0.045f;
-            flash1.SetActive(true); flash2.SetActive(true);
+            flash1.SetActive(!quiet); flash2.SetActive(!quiet);
             flash1.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
             flash1.transform.localScale = Vector3.one * Random.Range(0.09f, 0.14f) * (w.pellets > 1 ? 1.6f : 1f);
             flashLight.transform.position = ct.position + ct.forward * 0.4f + ct.right * 0.08f;
-            flashLight.intensity = 2.5f;
+            flashLight.intensity = quiet ? 0.3f : 2.5f;
             UIManager.I.CrosshairKick(w.kick);
             if (slide != null) slideBack = 1f;
             cylTarget += 60f;   // revolvers turn to the next round
@@ -755,7 +774,17 @@ namespace Aronex
                 }
                 anyHit |= enemyHit;
                 if (enemyHit) VFX.Sparks(end, normal, Skin.beam);
-                else VFX.Impact(end, normal);
+                else
+                {
+                    VFX.Impact(end, normal);
+                    if (!col.isTrigger && col.attachedRigidbody == null && col.GetComponentInParent<Enemy>() == null) VFX.BulletHole(end, normal, col.transform);
+                }
+            }
+            else if (World.RealSurface(cam, ray, w.range, out var rp, out var rn))
+            {
+                end = rp;   // a real wall or table AR has not turned into a collider yet
+                VFX.Impact(rp, rn);
+                VFX.BulletHole(rp, rn, null);
             }
             if (tracer) VFX.Tracer(start, end, Color.Lerp(Skin.beam, FlashColor, 0.5f));
         }
@@ -940,10 +969,14 @@ namespace Aronex
             float breathe = Mathf.Sin(Time.time * 1.6f) * 0.0014f * steady;
 
             // ADS blend
-            ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw && !Reloading ? 1f : 0f, dt * 5.5f);
+            float adsSpeed = fit != null && fit.optic != null && fit.optic.zoom >= 4f ? 4.2f : 5.5f;
+            if (Attachments.Fitted(Weapons.Get(w.id), AttSlot.Grip)?.id == "ag") adsSpeed *= 1.25f;
+            ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw && !Reloading ? 1f : 0f, dt * adsSpeed);
             float a = Ease(ads);
-            if (UIManager.I != null) UIManager.I.SetScope(w.scope && a > 0.95f);
-            bool visible = !(w.scope && a > 0.95f);
+            if (UIManager.I != null) UIManager.I.SetScope(Scoped && a > 0.95f, Optic);
+            ARRig.Zoom = 1f + ((fit?.optic?.zoom ?? 1f) - 1f) * a;
+            UpdateLaser(a);
+            bool visible = !(Scoped && a > 0.95f);
             if (visible != shownOn)
             {
                 shownOn = visible;
@@ -959,7 +992,7 @@ namespace Aronex
             // --- base pose (hip <-> ADS) from the model's hip / ads eye points ---
             Quaternion hipRot = Quaternion.Euler(0f, w.hipYaw, 0f);
             Vector3 hipPos = -(hipRot * rig.File.Marker("hip")) + w.hipOffset;
-            Vector3 adsPos = -rig.File.Marker("ads");
+            Vector3 adsPos = -fit.eye;
             model.localRotation = Quaternion.Slerp(hipRot, Quaternion.identity, a);
             model.localPosition = Vector3.Lerp(hipPos, adsPos, a);
 
@@ -1038,6 +1071,26 @@ namespace Aronex
         void OnDisable()
         {
             if (UIManager.I != null) UIManager.I.SetScope(false);
+            ARRig.Zoom = 1f;
+            if (laserDot != null) laserDot.SetActive(false);
+        }
+
+        /// <summary>The laser puts a red dot where the gun points (hip fire only: aiming uses the sight).</summary>
+        void UpdateLaser(float a)
+        {
+            bool on = fit != null && fit.laserBeam != null && a < 0.6f && act != Act.Swap && GameManager.I != null && GameManager.I.State == GameState.Playing;
+            if (!on) { if (laserDot != null && laserDot.activeSelf) laserDot.SetActive(false); return; }
+            if (laserDot == null)
+            {
+                laserDot = Prim.GlowQuad(null, Vector3.zero, 0.02f, new Color(1f, 0.08f, 0.05f), true);
+                laserDot.name = "LaserDot";
+            }
+            var ct = cam.transform;
+            float d = 25f;
+            if (Physics.Raycast(ct.position, ct.forward, out var hit, 25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) d = hit.distance;
+            laserDot.SetActive(d < 25f);
+            laserDot.transform.position = ct.position + ct.forward * (d - 0.02f);
+            laserDot.transform.localScale = Vector3.one * Mathf.Clamp(0.012f * d, 0.01f, 0.08f) * Random.Range(0.85f, 1.1f);
         }
     }
 

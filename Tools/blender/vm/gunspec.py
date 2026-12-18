@@ -64,13 +64,24 @@ def glass(m, ring, drop=None):
     return m
 
 
-def parts(g):
+# Scopes, grips and the like taken off the guns: they become attachments (attach.py).  {gid: {name: mesh}}
+REMOVED = {}
+
+
+def tri_pick(m, f):
+    """Splits a mesh by triangle centroids: f(c) -> bool per triangle."""
+    c = m["p"][m["tri"]].mean(1); s = f(c)
+    return sub(m, s), sub(m, ~s)
+
+
+def _parts(g):
     """-> {part: mesh}. 'Stock' is left out of first person (it sits behind the eye)."""
     ms, e = raw(g)
     by = {m["name"]: m for m in ms}
     if g == "m4":
         stock, main = pick(by["Main"], lambda lo, hi, n: hi[1] < -0.20)
-        return dict(Body=join([main, by["BoltCatch"], by["Safety"]]), Stock=join([stock]), Mag=join([by["Mag1"], by["BulletA"]]), Bolt=join([by["Bolt"]]), Trigger=join([by["Trigger"]])), {}
+        irons, main = pick(main, lambda lo, hi, n: lo[2] > 0.072 and lo[1] > -0.2 and hi[1] < -0.1)   # flip-up rear sight
+        return dict(Body=join([main, by["BoltCatch"], by["Safety"]]), Irons=join([irons]), Stock=join([stock]), Mag=join([by["Mag1"], by["BulletA"]]), Bolt=join([by["Bolt"]]), Trigger=join([by["Trigger"]])), {}
     if g == "scar":
         R = mat(euler(x=180))
         ms = [xf(m, R) for m in ms]
@@ -87,6 +98,10 @@ def parts(g):
             P["Body"].append(m)
         P = {k: join(v) for k, v in P.items()}
         P["Body"] = glass(P["Body"], (0.108, 0.140, (-0.0205, 0.0145), ((-0.222, -0.205), (0.045, 0.06))), (-0.0205, 0.1235, 0.0155))
+        # The scope with its mount, and the angled fore-grip, come off: they are attachments now.
+        scope, P["Body"] = pick(P["Body"], lambda lo, hi, n: lo[2] > 0.072 and lo[1] > -0.235 and hi[1] < 0.1)
+        grip, P["Body"] = pick(P["Body"], lambda lo, hi, n: lo[1] > 0.09 and hi[1] < 0.235 and lo[2] < -0.012 and hi[2] < 0.0)
+        REMOVED[g] = dict(scope=scope, grip=grip)
         return P, {}
     if g == "m248":
         m = ms[0]
@@ -96,6 +111,9 @@ def parts(g):
         cover, m = pick(m, lambda lo, hi, n: lo[2] > 0.128 and hi[1] < 0.022 and lo[1] > -0.32 and not (lo[1] < -0.28 and hi[2] < 0.16))
         bolt, m = pick(m, lambda lo, hi, n: within(lo, hi, None, (-0.25, 0.02), (0.085, 0.135)) and lo[0] > 0.012 and hi[1] - lo[1] < 0.15)
         cover = glass(cover, (0.199, 0.253, (0, 0.027), ((-0.28, -0.27), (-0.058, -0.053))))
+        # the scope and its mount sit on the cover's rail (rail teeth end at z 0.181)
+        scope, cover = tri_pick(cover, lambda c: (((c[:, 2] > 0.1815) & (c[:, 1] > -0.215)) | ((c[:, 2] > 0.2) & (c[:, 1] > -0.295))) & (c[:, 1] < -0.04) & (np.abs(c[:, 0]) < 0.035))
+        REMOVED[g] = dict(scope=scope)
         trig, m = pick(m, lambda lo, hi, n: within(lo, hi, (-0.006, 0.006), (-0.16, -0.10), (-0.012, 0.04)))
         return dict(Body=join([m]), Stock=join([stock]), Mag=join([box]), Cover=join([cover]), Bolt=join([bolt]) if len(bolt["tri"]) else None, Trigger=join([trig])), {}
     if g == "n9":
@@ -130,6 +148,14 @@ def parts(g):
         return dict(Body=join([sub(m, ~s)]), Cylinder=join([sub(m, s)] + cap)), e
     # The Blender-made guns: "Part@Parent" names give the moving groups.
     P = {}
+    # Optics come off (attachments now); the SMG's fore-grip and suppressor stay but are copied for other guns.
+    take = {"ls": dict(scope=("Scope", "ScopeLensF", "ScopeLensR", "ScopeRings")),
+            "ar7": dict(dot=("Optic", "OpticDot", "OpticHood", "OpticKnob", "OpticLens", "OpticMount")),
+            "vx9": dict(holo=("Optic", "OpticDot", "OpticLens"))}.get(g, {})
+    copy = {"vx9": dict(vgrip=("Foregrip",), sup=("Suppressor", "SupRing"))}.get(g, {})
+    REMOVED[g] = {k: join([m for m in ms if m["name"] in v]) for k, v in list(take.items()) + list(copy.items())}
+    drop = {n for v in take.values() for n in v}
+    ms = [m for m in ms if m["name"] not in drop]
     for m in ms:
         nm, _, par = m["name"].partition("@")
         k = par or nm
@@ -138,18 +164,49 @@ def parts(g):
     return {k: join(v) for k, v in P.items()}, e
 
 
+def parts(g):
+    """The gun's parts, plus fold-up iron sights ("Irons", hidden when an optic is fitted) where the gun has none."""
+    P, e = _parts(g)
+    ir = MOUNTS.get(g, {}).get("buis")
+    if ir:
+        import prims
+        P["Irons"] = prims.buis(ir[1], ir[2], ir[0])
+    return P, e
+
+
+# Where attachments go.  rail: optic mount (x, y, top of rail) and the part it rides on; under: bottom of the fore-end at the
+# support hand (grips); laser: mount point and the way the module faces; buis: (x, rear (y, z), front (y, z)) added iron sights.
+MOUNTS = {
+    "m4":   dict(rail=((-0.0034, -0.06, 0.0778), "Body"), under=(-0.0035, 0.14, 0.015), laser=((0.027, 0.17, 0.046), (1, 0, 0))),
+    "scar": dict(rail=((-0.0171, -0.08, 0.0812), "Body"), under=(-0.020, 0.13, 0.0), laser=((0.007, 0.17, 0.036), (1, 0, 0)),
+                 buis=(-0.0171, (-0.17, 0.0812), (0.20, 0.072))),
+    "m248": dict(rail=((0.0, -0.16, 0.1806), "Cover"), under=(0.0, 0.13, 0.037), laser=((0.038, 0.17, 0.08), (1, 0, 0))),
+    "ar7":  dict(rail=((0.0, 0.10, 0.0364), "Body"), under=(0.0, 0.32, -0.017), laser=((0.023, 0.36, 0.01), (1, 0, 0)),
+                 buis=(0.0, (0.01, 0.0364), (0.46, 0.037))),
+    "vx9":  dict(rail=((0.0, 0.07, 0.0364), "Body"), laser=((0.017, 0.12, 0.0), (1, 0, 0)),
+                 buis=(0.0, (0.0, 0.0364), (0.16, 0.0364))),
+    "ls":   dict(rail=((0.0, 0.09, 0.017), "Body")),
+    "b12":  dict(laser=((0.012, 0.55, 0.012), (1, 0, 0))),
+    "p9":   dict(rail=((0.0, 0.05, 0.018), "Slide"), laser=((0.0, 0.15, -0.007), (0, 0, -1))),
+    "n9":   dict(rail=((0.0, -0.06, 0.030), "Slide"), laser=((0.0, 0.07, -0.011), (0, 0, -1))),
+    "de":   dict(rail=((0.0, -0.05, 0.0798), "Slide"), laser=((0.0, 0.07, 0.021), (0, 0, -1))),
+    "kr":   dict(rail=((0.0, -0.03, 0.037), "Body"), laser=((0.0, 0.15, -0.037), (0, 0, -1))),
+    "ch":   dict(rail=((0.0, -0.06, 0.0253), "Body"), laser=((0.0, 0.15, -0.030), (0, 0, -1))),
+}
+
+
 # trig: trigger centre; grip: angle the grip leans back (deg); sup: where the support hand holds (underside of the fore-end)
 # hip / ads: eye positions; muzzle; eject.  kind: which source hand is used for the right hand.
 SPEC = {
     "m4": dict(kind="rifle", trig=(-0.0035, -0.094, -0.023), grip=29, sup=(0, 0.140, 0.018), mag=(-0.002, -0.009, -0.15), hip=(-0.105, -0.330, 0.130), ads=(-0.003, -0.3, 0.11), muzzle=(0, 0.436, 0.045), eject=(0.026, -0.03, 0.045)),
-    "scar": dict(kind="rifle", trig=(0, -0.132, -0.040), grip=25, sup=(0, 0.13, -0.004), mag=(0, -0.030, -0.175), hip=(-0.105, -0.400, 0.130), ads=(-0.018, -0.37, 0.1215), muzzle=(0, 0.468, 0.022), eject=(0.028, -0.02, 0.03)),
+    "scar": dict(kind="rifle", trig=(0, -0.132, -0.040), grip=25, sup=(0, 0.13, -0.004), mag=(0, -0.030, -0.175), hip=(-0.105, -0.400, 0.130), ads=(-0.0171, -0.37, 0.1012), muzzle=(-0.020, 0.468, 0.021), eject=(0.028, -0.02, 0.03)),
     "m248": dict(kind="rifle", trig=(0, -0.133, 0.012), grip=20, sup=(0, 0.130, 0.040), mag=(0, -0.03, -0.09), hip=(-0.125, -0.470, 0.215), ads=(0, -0.45, 0.228), muzzle=(0, 0.522, 0.121), eject=(0.035, -0.10, 0.10)),
-    "ar7": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.320, -0.024), mag=(0, 0.125, -0.21), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.065), muzzle=(0, 0.657, 0), eject=(0.018, 0.085, 0.008)),
-    "vx9": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.158, -0.050), mag=(0, 0.10, -0.19), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.058), muzzle=(0, 0.347, -0.004), eject=(0.02, 0.08, 0.008)),
+    "ar7": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.320, -0.024), mag=(0, 0.125, -0.21), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.0564), muzzle=(0, 0.657, 0), eject=(0.018, 0.085, 0.008)),
+    "vx9": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.158, -0.050), mag=(0, 0.10, -0.19), hip=(-0.100, -0.185, 0.085), ads=(0, -0.16, 0.0564), muzzle=(0, 0.347, -0.004), eject=(0.02, 0.08, 0.008)),
     "b12": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.335, -0.048), hip=(-0.100, -0.185, 0.080), ads=(0, -0.2, 0.028), muzzle=(0, 0.632, 0.008), eject=(0.02, 0.085, 0.006), port=(0, 0.11, -0.045)),
     "ls": dict(kind="rifle", trig=(0, 0.0725, -0.045), grip=20, sup=(0, 0.290, -0.045), mag=(0, 0.13, -0.085), hip=(-0.115, -0.340, 0.105), ads=(0, -0.25, 0.064), muzzle=(0, 0.907, 0), eject=(0.02, 0.06, 0.008)),
     "de": dict(kind="pistol", trig=(0, -0.0335, 0.013), grip=0, mag=(0, -0.08, -0.085), hip=(-0.070, -0.365, 0.118), ads=(0, -0.43, 0.089), muzzle=(0, 0.152, 0.062), eject=(0.018, 0.0, 0.066)),
-    "n9": dict(kind="pistol", trig=(0, -0.0215, -0.0165), grip=0, mag=(0, -0.074, -0.102), hip=(-0.070, -0.335, 0.085), ads=(0, -0.40, 0.0385), muzzle=(0, 0.113, 0.020), eject=(0.015, -0.031, 0.027)),
+    "n9": dict(kind="pistol", trig=(0, -0.0215, -0.0165), grip=0, mag=(0, -0.074, -0.102), hip=(-0.070, -0.335, 0.085), ads=(0, -0.40, 0.0385), muzzle=(0, 0.113, 0.012), eject=(0.015, -0.031, 0.027)),
     "p9": dict(kind="pistol", trig=(0, 0.0725, -0.045), grip=4, mag=(0, -0.007, -0.14), hip=(-0.070, -0.245, 0.050), ads=(0, -0.31, 0.0215), muzzle=(0, 0.19, 0), eject=(0.016, 0.095, 0.016)),
     "kr": dict(kind="pistol", trig=(0, 0.000, -0.088), grip=14, hip=(-0.075, -0.340, 0.040), ads=(0, -0.40, 0.030), muzzle=(0, 0.192, -0.010), eject=(0.02, 0.0, -0.02), hinge=(-0.004, 0.02, -0.058)),
     "ch": dict(kind="pistol", trig=(0, -0.040, -0.078), grip=12, hip=(-0.075, -0.380, 0.052), ads=(0, -0.44, 0.030), muzzle=(0, 0.192, -0.010), eject=(0.02, -0.03, -0.01), hinge=(-0.004, -0.03, -0.046)),

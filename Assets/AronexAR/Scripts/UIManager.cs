@@ -26,7 +26,6 @@ namespace Aronex
         RectTransform xpFill;
         // Scan
         RectTransform scanBar;
-        GameObject skipButton;
         Text scanTitle, scanSub;
         // HUD
         Text waveText, enemiesText, scoreText, comboText, ammoText, gunText, hpText, bannerTitle, bannerSub, coinText, nadeText, timerText, feedText;
@@ -427,7 +426,7 @@ namespace Aronex
             scanTitle = Txt(card.transform, "SCAN THE FLOOR", 60, Palette.Cyan);
             Place(scanTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -62f), new Vector2(1060f, 84f));
             Glow(scanTitle, Palette.Magenta, 3f);
-            scanSub = Txt(card.transform, "Point your phone at the ground and move it slowly from side to side", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Normal);
+            scanSub = Txt(card.transform, "Point your phone at the floor and move it slowly  -  the game starts in a moment", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Normal);
             Place(scanSub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -145f), new Vector2(1040f, 80f));
             var track = Img(card.transform, "Track", new Color(1f, 1f, 1f, 0.12f));
             Place(track.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 26f), new Vector2(900f, 10f), new Vector2(0.5f, 0f));
@@ -435,9 +434,7 @@ namespace Aronex
             Place(scanBar, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(160f, 10f));
             Glow(scanBar.GetComponent<Image>(), Palette.Cyan, 3f);
 
-            skipButton = SmallBtn(scan.transform, "USE ESTIMATED FLOOR", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(-260f, 110f), new Vector2(560f, 110f),
-                () => ARRig.I.UseEstimatedFloor()).gameObject;
-            SmallBtn(scan.transform, "CANCEL", new Color(0.7f, 0.7f, 0.75f), new Vector2(0.5f, 0f), new Vector2(260f, 110f), new Vector2(360f, 110f),
+            SmallBtn(scan.transform, "CANCEL", new Color(0.7f, 0.7f, 0.75f), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(360f, 110f),
                 () => GameManager.I.Quit());
         }
 
@@ -586,15 +583,52 @@ namespace Aronex
             right.rectTransform.pivot = new Vector2(0f, 0.5f);
             right.rectTransform.sizeDelta = new Vector2(3000f, 0f);
             right.rectTransform.anchoredPosition = new Vector2(-1f, 0f);
-            var h = Img(scopeRoot.transform, "H", new Color(0f, 0f, 0f, 0.9f));
-            Place(h.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000f, 3f));
-            var v = Img(scopeRoot.transform, "V", new Color(0f, 0f, 0f, 0.9f));
-            Place(v.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(3f, 1000f));
-            var dot = Img(scopeRoot.transform, "Dot", Palette.Red);
-            dot.sprite = circle;
-            Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f));
+            // Reticles: 2x thin cross with a dot; 4x a lit chevron (like a combat scope); 6x/8x fine cross with range marks.
+            var ink = new Color(0f, 0f, 0f, 0.9f);
+            reticles = new GameObject[3];
+            for (int k = 0; k < 3; k++)
+            {
+                var g = NewRect("Reticle" + k, scopeRoot.transform).gameObject;
+                Stretch((RectTransform)g.transform);
+                reticles[k] = g;
+            }
+            {   // 2x
+                var t = reticles[0].transform;
+                foreach (var (pos, size) in new[] { (new Vector2(-300f, 0f), new Vector2(520f, 3f)), (new Vector2(300f, 0f), new Vector2(520f, 3f)),
+                                                     (new Vector2(0f, -300f), new Vector2(3f, 520f)), (new Vector2(0f, 300f), new Vector2(3f, 520f)) })
+                    Place(Img(t, "Line", ink).rectTransform, new Vector2(0.5f, 0.5f), pos, size);
+                var dot = Img(t, "Dot", Palette.Red); dot.sprite = circle;
+                Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(9f, 9f));
+            }
+            {   // 4x chevron
+                var t = reticles[1].transform;
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    var c = Img(t, "Chevron", new Color(1f, 0.25f, 0.15f));
+                    Place(c.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(s * 11f, -14f), new Vector2(4f, 36f));
+                    c.rectTransform.localRotation = Quaternion.Euler(0f, 0f, s * 35f);
+                }
+                Place(Img(t, "Post", ink).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -280f), new Vector2(4f, 500f));
+                Place(Img(t, "H", ink).rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000f, 2f));
+                Place(Img(t, "Gap", new Color(0f, 0f, 0f, 0f)).rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(80f, 4f));
+            }
+            {   // 6x / 8x
+                var t = reticles[2].transform;
+                Place(Img(t, "H", ink).rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000f, 2f));
+                Place(Img(t, "V", ink).rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2f, 1000f));
+                for (int i = 1; i <= 4; i++)
+                    foreach (var dir in new[] { Vector2.left, Vector2.right, Vector2.down })
+                    {
+                        var m = Img(t, "Mark", ink);
+                        Place(m.rectTransform, new Vector2(0.5f, 0.5f), dir * (i * 55f), dir.x != 0f ? new Vector2(2f, i % 2 == 0 ? 22f : 12f) : new Vector2(i % 2 == 0 ? 22f : 12f, 2f));
+                    }
+                var dot = Img(t, "Dot", Palette.Red); dot.sprite = circle;
+                Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(6f, 6f));
+            }
             scopeRoot.SetActive(false);
         }
+
+        GameObject[] reticles;
 
         void BuildGameOver()
         {
@@ -673,7 +707,7 @@ namespace Aronex
         {
             ShowOnly(scan);
             scanTitle.text = "SCAN THE FLOOR";
-            scanSub.text = "Point your phone at the ground and move it slowly from side to side";
+            scanSub.text = "Point your phone at the floor and move it slowly  -  the game starts in a moment";
         }
 
         public void ShowHUD()
@@ -819,9 +853,15 @@ namespace Aronex
             shownCoins = -1;
         }
 
-        public void SetScope(bool on)
+        public void SetScope(bool on, AttDef optic = null)
         {
-            if (scopeRoot != null && scopeRoot.activeSelf != on)
+            if (scopeRoot == null) return;
+            if (on && optic != null && reticles != null)
+            {
+                int k = optic.zoom < 3f ? 0 : optic.zoom < 5f ? 1 : 2;
+                for (int i = 0; i < reticles.Length; i++) if (reticles[i].activeSelf != (i == k)) reticles[i].SetActive(i == k);
+            }
+            if (scopeRoot.activeSelf != on)
             {
                 scopeRoot.SetActive(on);
                 crosshair.gameObject.SetActive(!on);
@@ -851,8 +891,6 @@ namespace Aronex
             if (scan.activeSelf)
             {
                 scanBar.anchoredPosition = new Vector2(Mathf.Sin(Time.time * 2.2f) * 360f, 0f);
-                bool showSkip = ARRig.I != null && !ARRig.I.Desktop && ARRig.I.ScanTime > 5f;
-                if (skipButton.activeSelf != showSkip) skipButton.SetActive(showSkip);
             }
             if (armory.activeSelf || menu.activeSelf) UpdateArmory(dt);
             if (lobby.activeSelf) UpdateLobby();

@@ -161,6 +161,22 @@ namespace Aronex
             return inside;
         }
 
+        /// <summary>Where a shot meets a real surface AR knows about (depth, planes, feature points) but no collider covers.</summary>
+        public static bool RealSurface(Camera cam, Ray ray, float range, out Vector3 point, out Vector3 normal)
+        {
+            point = normal = Vector3.zero;
+            if (I == null || I.rays == null || ARRig.I == null || ARRig.I.Desktop) return false;
+            Vector3 s = cam.WorldToScreenPoint(ray.origin + ray.direction);
+            if (s.z <= 0f) return false;
+            rayHits.Clear();
+            if (!I.rays.Raycast(new Vector2(s.x, s.y), rayHits, TrackableType.PlaneWithinPolygon | TrackableType.Depth | TrackableType.FeaturePoint)) return false;
+            var h = rayHits[0];
+            if (h.distance > range || h.distance < 0.3f) return false;
+            point = h.pose.position;
+            normal = (h.hitType & TrackableType.PlaneWithinPolygon) != 0 ? h.pose.up : -ray.direction;
+            return true;
+        }
+
         /// <summary>Asks AR whether something real (even an undetected wall) is in front of a point that is on screen.</summary>
         static bool RealThingInFront(Camera cam, Vector3 p)
         {
@@ -179,7 +195,7 @@ namespace Aronex
         /// camera has seen, with nothing real in between and not on top of another enemy. Returns false when there is
         /// no such place right now (the caller waits; the player is probably facing a wall).
         /// </summary>
-        public static bool TrySpawnPoint(Camera cam, float minDist, float maxDist, float floorY, out Vector3 point)
+        public static bool TrySpawnPoint(Camera cam, float minDist, float maxDist, float floorY, int relax, out Vector3 point)
         {
             Vector3 eye = cam.transform.position;
             Vector3 fwd = cam.transform.forward; fwd.y = 0f;
@@ -193,10 +209,10 @@ namespace Aronex
                 float dist = i < 36 ? Random.Range(minDist, maxDist) : Random.Range(1.7f, minDist);
                 Vector3 d = Quaternion.Euler(0f, Random.Range(-arc, arc), 0f) * fwd;
                 Vector3 p = new Vector3(eye.x, floorY, eye.z) + d * dist;
-                if (ar && !OnSeenFloor(p, floorY)) continue;
+                if (ar && relax == 0 && !OnSeenFloor(p, floorY)) continue;
                 Vector3 chest = p + Vector3.up * 1f;
                 if (Blocked(eye, chest) || Physics.CheckSphere(p + Vector3.up * 0.5f, 0.3f, WallMask, QueryTriggerInteraction.Ignore)) continue;
-                if (ar && RealThingInFront(cam, chest)) continue;
+                if (ar && relax < 2 && RealThingInFront(cam, chest)) continue;
                 bool crowded = false;
                 foreach (var e in GameManager.I.Enemies)
                     if (e != null && (Flat(e.transform.position) - Flat(p)).sqrMagnitude < 0.6f) { crowded = true; break; }

@@ -186,9 +186,12 @@ namespace Aronex
         Camera thumbCam;
 
         /// <summary>Side view of a gun with a skin, rendered once from its 3D model and cached.</summary>
-        Texture GunThumb(WeaponDef w, GunSkin skin)
+        static string ThumbKey(WeaponDef w, GunSkin skin, Attachments.Loadout att) => w.id + ":" + skin.id + ":" + att.Key;
+
+        Texture GunThumb(WeaponDef w, GunSkin skin, Attachments.Loadout att = null)
         {
-            string key = w.id + ":" + skin.id;
+            att = att ?? Attachments.Of(w);
+            string key = ThumbKey(w, skin, att);
             if (thumbs.TryGetValue(key, out var cached) && cached != null) return cached;
             bool hadPreview = previewCam != null && previewCam.enabled;
             SetPreview(true);   // makes sure the preview lights exist
@@ -208,7 +211,7 @@ namespace Aronex
             }
             var holder = new GameObject("Thumb").transform;
             holder.position = PreviewPos;
-            var m = PlayerWeapon.MakeGun(w.id, holder, skin);
+            var m = PlayerWeapon.MakeGun(w.id, holder, skin, att);
             if (m == null) { DestroyImmediate(holder.gameObject); previewPivot.gameObject.SetActive(pivotOn); if (!hadPreview) SetPreview(false); return null; }
             PlayerWeapon.SetLayer(m, PreviewLayer);
             holder.rotation = Quaternion.Euler(0f, 90f, 0f);   // side view, muzzle pointing right

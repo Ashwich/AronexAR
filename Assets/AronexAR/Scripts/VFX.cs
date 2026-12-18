@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 using UnityEngine.Rendering;
 
 namespace Aronex
@@ -247,6 +248,70 @@ namespace Aronex
             Burst(pos, new Color(1f, 0.8f, 0.5f), 6, 2.5f, 0.018f, 0.25f, gravity: 1.2f, stretch: true, radius: 0.005f, dir: normal, coneAngle: 50f);
         }
 
+        // ---------------- bullet holes ----------------
+
+        static Material holeMat;
+        static readonly Queue<BulletHoleMark> holes = new Queue<BulletHoleMark>();
+        const int MaxHoles = 60;
+
+        /// <summary>A dark hole with a scorched ring where a shot hit a wall or the floor. Fades away after ~10 s.</summary>
+        public static void BulletHole(Vector3 pos, Vector3 normal, Transform surface)
+        {
+            if (normal.sqrMagnitude < 0.01f) return;
+            if (holeMat == null) holeMat = MakeHoleMat();
+            while (holes.Count >= MaxHoles)
+            {
+                var old = holes.Dequeue();
+                if (old != null) Object.Destroy(old.gameObject);
+            }
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Object.Destroy(go.GetComponent<Collider>());
+            go.name = "BulletHole";
+            go.transform.position = pos + normal * 0.002f;
+            go.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
+            go.transform.localScale = Vector3.one * Random.Range(0.045f, 0.07f);
+            // Follow moving walls only if the surface is not scaled oddly (the floor collider is scaled huge).
+            if (surface != null && Mathf.Abs(surface.lossyScale.x - 1f) < 0.01f && Mathf.Abs(surface.lossyScale.y - 1f) < 0.01f) go.transform.SetParent(surface, true);
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = holeMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            var m = go.AddComponent<BulletHoleMark>();
+            holes.Enqueue(m);
+        }
+
+        public static void ClearHoles()
+        {
+            while (holes.Count > 0) { var h = holes.Dequeue(); if (h != null) Object.Destroy(h.gameObject); }
+        }
+
+        static Material MakeHoleMat()
+        {
+            const int N = 64;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "BulletHole" };
+            var px = new Color32[N * N];
+            var rnd = new System.Random(7);
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float dx = (x + 0.5f) / N * 2f - 1f, dy = (y + 0.5f) / N * 2f - 1f;
+                    float ang = Mathf.Atan2(dy, dx);
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) * (1f + 0.12f * Mathf.Sin(ang * 7f) + 0.06f * Mathf.Sin(ang * 13f + 1f));
+                    float core = 1f - Mathf.SmoothStep(0.16f, 0.24f, d);                 // the hole
+                    float ring = (1f - Mathf.SmoothStep(0.3f, 0.95f, d)) * 0.75f;         // scorch / chipped paint
+                    float noise = (float)rnd.NextDouble() * 0.25f;
+                    float a = Mathf.Clamp01(Mathf.Max(core, ring * (0.75f + noise)));
+                    float v = Mathf.Lerp(0.16f, 0.015f, core);
+                    px[y * N + x] = new Color(v, v * 0.95f, v * 0.9f, a);
+                }
+            tex.SetPixels32(px);
+            tex.Apply(true);
+            var mat = new Material(Mats.ParticlesAlpha) { name = "BulletHole", mainTexture = tex };
+            mat.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));   // particle shader: 0.5 = unchanged
+            mat.renderQueue = 2990;
+            return mat;
+        }
+
         public static void Goo(Vector3 pos, int count = 12)
         {
             Burst(pos, new Color(0.45f, 0.85f, 0.2f, 0.95f), count, 2.2f, 0.06f, 0.6f, gravity: 1.6f, additive: false, radius: 0.04f);
@@ -353,6 +418,27 @@ namespace Aronex
             Vector3 dir = (b - a) / total;
             lr.SetPosition(0, a + dir * Mathf.Clamp(d - Len, 0f, total));
             lr.SetPosition(1, a + dir * Mathf.Min(d, total));
+        }
+    }
+
+    /// <summary>Lasts ~10 s, then fades out over 2 s.</summary>
+    public class BulletHoleMark : MonoBehaviour
+    {
+        float t;
+        MaterialPropertyBlock mpb;
+        MeshRenderer r;
+        static readonly int Tint = Shader.PropertyToID("_TintColor");
+
+        void Awake() { r = GetComponent<MeshRenderer>(); mpb = new MaterialPropertyBlock(); }
+
+        void Update()
+        {
+            t += Time.deltaTime;
+            if (t < 10f) return;
+            float a = 1f - (t - 10f) / 2f;
+            if (a <= 0f) { Destroy(gameObject); return; }
+            mpb.SetColor(Tint, new Color(0.5f, 0.5f, 0.5f, 0.5f * a));
+            r.SetPropertyBlock(mpb);
         }
     }
 }

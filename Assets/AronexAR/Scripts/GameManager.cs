@@ -113,7 +113,7 @@ namespace Aronex
             ClearWorld();
             Mode = mode;
             Wave = 0; Score = 0; Kills = 0; Combo = 0; RunXP = 0; RunCoins = 0;
-            returning = 0; crateRequestAt = -1f; noRoomSince = -1f; nextRoomHint = 0f;
+            returning = 0; crateRequestAt = -1f; noRoomSince = -1f;
             PlayerWeapon.I.SetLoadout(Economy.Equipped);
             State = GameState.Scanning;
             if (mode == GameMode.ZombieSurvival) Zombie.Preload();
@@ -123,6 +123,8 @@ namespace Aronex
 
         void OnFloorFound(float y)
         {
+            ARRig.I.FloorChanged -= OnFloorMoved;
+            ARRig.I.FloorChanged += OnFloorMoved;
             if (State != GameState.Scanning) return;
             FloorY = y;
             if (Mode == GameMode.Multiplayer) { UIManager.I.ShowCalibrate(); return; }
@@ -174,6 +176,14 @@ namespace Aronex
         /// <summary>Every fifth zombie wave ends with the boss.</summary>
         bool BossWave => Mode == GameMode.ZombieSurvival && Wave % 5 == 0;
 
+        /// <summary>The guessed floor was replaced by the real one: everything standing on it moves with it.</summary>
+        void OnFloorMoved(float y)
+        {
+            float dy = y - FloorY;
+            FloorY = y;
+            foreach (var en in Enemies) if (en is Zombie) en.transform.position += Vector3.up * dy;
+        }
+
         IEnumerator SpawnWave()
         {
             bool z = Mode == GameMode.ZombieSurvival;
@@ -191,30 +201,30 @@ namespace Aronex
 
         float noRoomSince = -1f;
 
-        /// <summary>Somewhere the player can see right now. False = nowhere at the moment (facing a wall): try again soon.</summary>
+        /// <summary>
+        /// Somewhere the player can see right now. Asks less and less the longer nothing fits, so a cluttered or
+        /// half-scanned room never stops the game: scanned floor first; after 1.5 s floor that is not scanned yet;
+        /// after 4 s anything in view that is not inside a known wall; after 7 s a spot right in front.
+        /// </summary>
         bool SpawnPoint(float minDist, float maxDist, out Vector3 p)
         {
             var cam = ARRig.I.Cam;
-            if (World.TrySpawnPoint(cam, minDist, maxDist, FloorY, out p)) { noRoomSince = -1f; return true; }
+            p = Vector3.zero;
             if (noRoomSince < 0f) noRoomSince = Time.time;
             float waited = Time.time - noRoomSince;
-            if (waited > 2.5f && Time.time >= nextRoomHint)
+            int relax = waited < 1.5f ? 0 : waited < 4f ? 1 : waited < 7f ? 2 : 3;
+            if (relax < 3 && World.TrySpawnPoint(cam, relax == 0 ? minDist : Mathf.Min(minDist, 2f), maxDist, FloorY, relax, out p))
             {
-                nextRoomHint = Time.time + 8f;
-                UIManager.I.Toast("POINT YOUR PHONE AT OPEN FLOOR");
-            }
-            // Floor was never scanned (the SKIP button): after a while use a spot close in front, inside the view.
-            if (waited > 6f && !World.HasFloorMap(FloorY))
-            {
-                var f = cam.transform.forward; f.y = 0f;
-                p = World.OpenPoint(cam.transform.position, f, 1.8f, 2.6f, FloorY, 15f);
                 noRoomSince = -1f;
                 return true;
             }
-            return false;
+            if (relax < 3) return false;
+            var f = cam.transform.forward; f.y = 0f;
+            p = World.OpenPoint(cam.transform.position, f, 1.6f, 2.6f, FloorY, 25f);
+            noRoomSince = -1f;
+            return true;
         }
 
-        float nextRoomHint;
 
         bool SpawnZombie(int index)
         {
@@ -303,6 +313,7 @@ namespace Aronex
             foreach (var e in Enemies.ToArray()) if (e != null) Destroy(e.gameObject);
             Enemies.Clear();
             foreach (var z in FindObjectsByType<Zombie>()) Destroy(z.gameObject);   // bodies still on the floor
+            VFX.ClearHoles();
             foreach (var p in FindObjectsByType<Projectile>()) Destroy(p.gameObject);
             foreach (var c in FindObjectsByType<Coin>()) Destroy(c.gameObject);
             foreach (var a in FindObjectsByType<AmmoBox>()) Destroy(a.gameObject);

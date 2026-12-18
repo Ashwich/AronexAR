@@ -22,6 +22,10 @@ namespace Aronex
         public bool Desktop { get; private set; }
         public bool Ready { get; private set; }
         public bool HasFloor { get; private set; }
+        /// <summary>True while the floor height is a guess (nothing scanned yet); it is corrected when the real floor shows up.</summary>
+        public bool FloorEstimated { get; private set; }
+        /// <summary>The floor height changed (a guessed floor was replaced by the real one).</summary>
+        public event System.Action<float> FloorChanged;
         public float ScanTime { get; private set; }
         /// <summary>The player said no to the camera (iOS never asks twice: they must allow it in Settings).</summary>
         public bool CameraDenied { get; private set; }
@@ -44,6 +48,8 @@ namespace Aronex
         System.Action<float> onFloor;
         GameObject floorCollider;
         float yaw, pitch;
+        /// <summary>Test hook: points the desktop camera (degrees down from level).</summary>
+        public void DesktopLook(float down) { pitch = down; }
 
         void Awake()
         {
@@ -204,8 +210,54 @@ namespace Aronex
             occ.requestedHumanDepthMode = HumanSegmentationDepthMode.Disabled;
         }
 
+        // ---------- Scope zoom ----------
+
+        /// <summary>Magnification of the main view (1 = none). Set by the gun while aiming through an optic.</summary>
+        public static float Zoom = 1f;
+        Matrix4x4? arProj, arDisplay;
+        float appliedZoom = 1f;
+
+        /// <summary>
+        /// Zooms both the 3D view (narrower projection) and the real camera image (the background's display transform
+        /// is scaled about the screen centre), so enemies and the room stay lined up. AR Foundation sets both again on
+        /// every camera frame, so the zoomed versions are rebuilt from the latest frame here.
+        /// </summary>
+        void LateUpdate()
+        {
+            float z = GameManager.I != null && GameManager.I.State == GameState.Playing ? Mathf.Clamp(Zoom, 1f, 10f) : 1f;
+            if (Desktop)
+            {
+                if (Mathf.Abs(z - appliedZoom) < 0.001f) return;
+                appliedZoom = z;
+                Cam.ResetProjectionMatrix();
+                if (z > 1.001f) Cam.projectionMatrix = Scaled(Cam.projectionMatrix, z);
+                return;
+            }
+            if (arProj.HasValue) Cam.projectionMatrix = Scaled(arProj.Value, z);
+            var mat = background != null ? background.material : null;
+            if (arDisplay.HasValue && mat != null)
+            {
+                float s = 1f / z;
+                var zm = Matrix4x4.identity;
+                zm.m00 = s; zm.m11 = s; zm.m20 = 0.5f * (1f - s); zm.m21 = 0.5f * (1f - s);
+                mat.SetMatrix(DisplayTransformId, zm * arDisplay.Value);
+            }
+            appliedZoom = z;
+        }
+
+        static readonly int DisplayTransformId = Shader.PropertyToID("_UnityDisplayTransform");
+
+        static Matrix4x4 Scaled(Matrix4x4 p, float z)
+        {
+            p.SetRow(0, p.GetRow(0) * z);
+            p.SetRow(1, p.GetRow(1) * z);
+            return p;
+        }
+
         void OnCameraFrame(ARCameraFrameEventArgs args)
         {
+            if (args.projectionMatrix.HasValue) arProj = args.projectionMatrix;
+            if (args.displayMatrix.HasValue) arDisplay = args.displayMatrix;
             var le = args.lightEstimation;
             float b = le.averageBrightness ?? (le.averageIntensityInLumens.HasValue ? le.averageIntensityInLumens.Value / 1000f : 0.5f);
             float k = Mathf.Lerp(0.55f, 1.35f, Mathf.Clamp01(b * 1.6f));
@@ -261,6 +313,7 @@ namespace Aronex
         void Update()
         {
             if (Desktop) DesktopControls();
+            else if (HasFloor && FloorEstimated) RefineFloor();
             UpdateShake();
         }
 
@@ -348,16 +401,51 @@ namespace Aronex
                     FloorFound(best.center.y, best.center);
                     yield break;
                 }
+                // Rooms with furniture or plain floors can take long to scan: after a few seconds go with the lowest
+                // surface seen so far, or a guess at standing height, and correct it later (RefineFloor).
+                if (ScanTime > 3.5f)
+                {
+                    UseEstimatedFloor();
+                    yield break;
+                }
                 yield return null;
             }
         }
 
-        /// <summary>Skip button: assume the floor is 1.4 m below the phone.</summary>
+        float nextRefine;
+
+        /// <summary>Swaps a guessed floor height for a real floor surface as soon as one is found.</summary>
+        void RefineFloor()
+        {
+            if (planes == null || Time.time < nextRefine) return;
+            nextRefine = Time.time + 0.5f;
+            float camY = Cam.transform.position.y;
+            ARPlane best = null;
+            float bestArea = 0.3f;
+            foreach (var p in planes.trackables)
+            {
+                if (p.alignment != PlaneAlignment.HorizontalUp || p.center.y > camY - 0.9f) continue;
+                float area = p.size.x * p.size.y;
+                if (area > bestArea) { bestArea = area; best = p; }
+            }
+            if (best == null) return;
+            FloorEstimated = false;
+            floorY = best.center.y;
+            EnsureFloorCollider(floorY);
+            FloorChanged?.Invoke(floorY);
+        }
+
+        /// <summary>No floor scanned yet: the lowest surface seen below waist height, else 1.4 m below the phone.</summary>
         public void UseEstimatedFloor()
         {
             CancelScan();
-            float y = Cam.transform.position.y - 1.4f;
+            float camY = Cam.transform.position.y, y = camY - 1.4f;
+            bool seen = false;
+            if (planes != null)
+                foreach (var p in planes.trackables)
+                    if (p.alignment == PlaneAlignment.HorizontalUp && p.center.y < camY - 0.9f && (!seen || p.center.y < y)) { y = p.center.y; seen = true; }
             FloorFound(y, FlatForwardPoint(1.5f, y));
+            FloorEstimated = !seen;
         }
 
         Vector3 FlatForwardPoint(float dist, float y)
@@ -374,6 +462,7 @@ namespace Aronex
             scanRoutine = null;
             floorY = y;
             HasFloor = true;
+            FloorEstimated = false;
             EnsureFloorCollider(y);
             VFX.FloorPulse(new Vector3(markerPos.x, y, markerPos.z));
             Sfx.Play("beep", 0.6f, 1.5f);

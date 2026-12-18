@@ -87,7 +87,14 @@ def gun(gid):
         if pbr: m["uv2"] = boxuv(m["p"], m["n"], 8.0)
         ms.append((k, m, pv, mats, None))
     for c in C.values(): c["parts"] = {k: v for k, v in c["parts"].items() if k in [x[0] for x in ms]}
-    mk = {k: s[k] for k in ("hip", "ads", "muzzle", "eject", "trig")}
+    import gunspec
+    sp = gunspec.SPEC[gid]   # eye points etc. always from the spec (it is the source of truth)
+    mk = {k: sp[k] for k in ("hip", "ads", "muzzle", "eject", "trig")}
+    mt = gunspec.MOUNTS.get(gid, {})   # attachment points; the rail marker's name carries the part it rides on
+    if "rail" in mt: mk["rail@" + mt["rail"][1]] = mt["rail"][0]
+    if "under" in mt: mk["under"] = mt["under"]
+    if "laser" in mt: mk["laser"], mk["laserdir"] = mt["laser"]
+    if "sup" in sp: mk["sup"] = sp["sup"]
     n = write(gid, mk, ms, ([], []), C)
     print("GUN", gid, "tri", sum(len(m["tri"]) for m in P.values() if m), f"{n/1e6:.2f} MB", {k: c["dur"] for k, c in C.items()}, {k: sorted(c["ev"]) for k, c in C.items() if c["ev"]})
 

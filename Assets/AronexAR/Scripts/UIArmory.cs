@@ -7,7 +7,7 @@ namespace Aronex
     /// <summary>
     /// Armory: a big rotating 3D preview of any gun (owned or not) in any skin (unlocked or not), its stats,
     /// one main action (buy / equip), and a scrolling strip of rarity cards rendered from the real models.
-    /// Tabs: GUNS, UPGRADES, SKINS.
+    /// Tabs: GUNS, UPGRADES, ATTACH (optics, grips, suppressor, laser), SKINS.
     /// </summary>
     public partial class UIManager
     {
@@ -21,7 +21,11 @@ namespace Aronex
         GameObject previewModel;
         WeaponDef previewDef;
         GunSkin previewSkin;           // skin being looked at in the SKINS tab (null = the gun's equipped skin)
-        int armoryTab;                 // 0 guns, 1 upgrades, 2 skins
+        int armoryTab;                 // 0 guns, 1 upgrades, 2 skins, 3 attachments
+        AttSlot attSlot;               // ATTACH tab: the slot being shopped
+        AttDef previewAtt;             // ATTACH tab: attachment being looked at (null = what is fitted)
+        bool previewBare;              // ATTACH tab: looking at the slot left empty
+        RectTransform attList;
         Text armoryCoins, previewName, previewKind, previewRarityText, actionText, actionNote;
         Image previewRarity, actionBg;
         Button actionBtn;
@@ -48,13 +52,14 @@ namespace Aronex
             var title = Txt(armory.transform, "ARMORY", 56, Color.white, TextAnchor.MiddleLeft);
             title.fontStyle = FontStyle.BoldAndItalic;
             Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(170f, -70f), new Vector2(400f, 80f), new Vector2(0f, 0.5f));
-            string[] names = { "GUNS", "UPGRADES", "SKINS" };
-            tabs = new Button[3];
-            for (int i = 0; i < 3; i++)
+            string[] names = { "GUNS", "UPGRADES", "SKINS", "ATTACH" };
+            int[] order = { 0, 1, 3, 2 };   // GUNS  UPGRADES  ATTACH  SKINS
+            tabs = new Button[4];
+            for (int j = 0; j < 4; j++)
             {
-                int k = i;
-                tabs[i] = FlatBtn(armory.transform, names[i], new Color(0f, 0f, 0f, 0f), Color.white, new Vector2(0.5f, 1f), new Vector2(-240f + i * 240f, -70f), new Vector2(220f, 70f), 30,
-                    () => { armoryTab = k; previewSkin = null; RefreshArmory(); });
+                int i = order[j], k = i;
+                tabs[i] = FlatBtn(armory.transform, names[i], new Color(0f, 0f, 0f, 0f), Color.white, new Vector2(0.5f, 1f), new Vector2(-330f + j * 220f, -70f), new Vector2(205f, 70f), 30,
+                    () => { armoryTab = k; previewSkin = null; previewAtt = null; previewBare = false; RefreshArmory(); });
                 var u = Img(tabs[i].transform, "Underline", Palette.Cyan);
                 Place(u.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(130f, 5f));
             }
@@ -76,6 +81,8 @@ namespace Aronex
             Place(statPanel, new Vector2(1f, 1f), new Vector2(-60f, -180f), new Vector2(480f, 330f), new Vector2(1f, 1f));
             upgList = NewRect("Upgrades", armory.transform);
             Place(upgList, new Vector2(1f, 1f), new Vector2(-60f, -160f), new Vector2(620f, 560f), new Vector2(1f, 1f));
+            attList = NewRect("Attachments", armory.transform);
+            Place(attList, new Vector2(1f, 1f), new Vector2(-60f, -160f), new Vector2(560f, 400f), new Vector2(1f, 1f));
 
             actionBtn = FlatBtn(armory.transform, "", Palette.Gold, Color.black, new Vector2(1f, 0f), new Vector2(-300f, 400f), new Vector2(480f, 104f), 36, () => action?.Invoke());
             actionBg = actionBtn.GetComponent<Image>();
@@ -115,8 +122,12 @@ namespace Aronex
             RefreshArmory();
         }
 
-        /// <summary>0 guns, 1 upgrades, 2 skins.</summary>
-        public void ArmoryTab(int t) { armoryTab = t; previewSkin = null; RefreshArmory(); }
+        /// <summary>0 guns, 1 upgrades, 2 skins, 3 attachments.</summary>
+        public void ArmoryTab(int t) { armoryTab = t; previewSkin = null; previewAtt = null; previewBare = false; RefreshArmory(); }
+
+        /// <summary>Attachments shown on the preview gun: what is fitted, with the one being looked at swapped in.</summary>
+        Attachments.Loadout PreviewLoadout(WeaponDef w) =>
+            armoryTab != 3 ? Attachments.Of(w) : Attachments.Of(w, previewAtt, previewBare ? attSlot : (AttSlot?)null);
 
         // ---------------- 3D preview ----------------
 
@@ -160,7 +171,7 @@ namespace Aronex
         {
             if (previewModel != null) Destroy(previewModel);
             previewPivot.rotation = Quaternion.identity;
-            previewModel = PlayerWeapon.MakeGun(w.id, previewPivot, previewSkin ?? Progression.EquippedFor(w.id));
+            previewModel = PlayerWeapon.MakeGun(w.id, previewPivot, previewSkin ?? Progression.EquippedFor(w.id), PreviewLoadout(w));
             if (previewModel == null) return;
             PlayerWeapon.SetLayer(previewModel, PreviewLayer);
             var rs = previewModel.GetComponentsInChildren<Renderer>();
@@ -208,10 +219,18 @@ namespace Aronex
             previewRarity.color = r.color;
             previewRarityText.text = r.name;
             previewKind.text = armoryTab == 2 ? "SKIN FOR " + w.name : w.kind + "   -   " + AmmoInfo.Name(w.ammo) + " AMMO   -   SKIN: " + skin.name.ToUpper();
+            if (armoryTab == 3)
+            {
+                var a = previewBare ? null : previewAtt ?? Attachments.Fitted(w, attSlot);
+                previewKind.text = a != null ? a.name + "   -   " + a.info : Attachments.SlotName(attSlot) + "   -   nothing fitted";
+            }
 
-            statPanel.gameObject.SetActive(armoryTab != 1);
+            statPanel.gameObject.SetActive(armoryTab == 0 || armoryTab == 2);
             upgList.gameObject.SetActive(armoryTab == 1);
-            if (armoryTab == 1) RefreshUpgrades(); else RefreshStats(w, r.color);
+            attList.gameObject.SetActive(armoryTab == 3);
+            if (armoryTab == 1) RefreshUpgrades();
+            else if (armoryTab == 3) RefreshAttSlots();
+            else RefreshStats(w, r.color);
             RefreshAction();
             RefreshStrip();
         }
@@ -243,6 +262,7 @@ namespace Aronex
             var w = previewDef;
             bool owned = Economy.Owns(w);
             var grey = new Color(1f, 1f, 1f, 0.12f);
+            if (armoryTab == 3) { RefreshAttAction(w, owned, grey); return; }
             if (armoryTab == 1)
             {
                 if (owned) SetAction("UPGRADES", grey, false, "Upgrades are kept forever", null);
@@ -313,18 +333,18 @@ namespace Aronex
 
         const float CardW = 300f, CardH = 200f, CardGap = 18f;
 
-        readonly List<(RawImage img, WeaponDef gun, GunSkin skin)> waiting = new List<(RawImage, WeaponDef, GunSkin)>();
+        readonly List<(RawImage img, WeaponDef gun, GunSkin skin, Attachments.Loadout att)> waiting = new List<(RawImage, WeaponDef, GunSkin, Attachments.Loadout)>();
 
         void RenderWaiting()
         {
             bool fresh = false;
             while (waiting.Count > 0 && !fresh)
             {
-                var (img, gun, skin) = waiting[0];
+                var (img, gun, skin, att) = waiting[0];
                 waiting.RemoveAt(0);
                 if (img == null) continue;
-                fresh = !thumbs.ContainsKey(gun.id + ":" + skin.id);
-                img.texture = GunThumb(gun, skin);
+                fresh = !thumbs.ContainsKey(ThumbKey(gun, skin, att));
+                img.texture = GunThumb(gun, skin, att);
                 img.enabled = img.texture != null;
             }
         }
@@ -334,7 +354,25 @@ namespace Aronex
             for (int i = stripContent.childCount - 1; i >= 0; i--) Destroy(stripContent.GetChild(i).gameObject);
             waiting.Clear();
             int n = 0;
-            if (armoryTab == 2)
+            if (armoryTab == 3)
+            {
+                var gun = previewDef;
+                var skin = Progression.EquippedFor(gun.id);
+                var fitted = Attachments.Fitted(gun, attSlot);
+                var shown = previewBare ? null : previewAtt ?? fitted;
+                if (attSlot != AttSlot.Optic && Attachments.Options(gun, attSlot).Length > 0)
+                    StripCard(n++, "NONE", new RarityInfo { name = "", color = new Color(0.6f, 0.62f, 0.68f) }, gun, skin, shown == null, false, fitted == null ? "FITTED" : "", false,
+                        () => { previewAtt = null; previewBare = true; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); }, Attachments.Of(gun, null, attSlot));
+                foreach (var id in Attachments.Options(gun, attSlot))
+                {
+                    var a = Attachments.Get(id);
+                    bool have = Attachments.Owns(gun, a);
+                    string corner = fitted == a ? "FITTED" : have ? "" : a.price.ToString();
+                    StripCard(n++, a.name, AttRarity(a), gun, skin, shown == a, !have, corner, !have,
+                        () => { previewAtt = a; previewBare = false; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); }, Attachments.Of(gun, a));
+                }
+            }
+            else if (armoryTab == 2)
             {
                 var gun = previewDef;
                 var cur = previewSkin ?? Progression.EquippedFor(gun.id);
@@ -361,7 +399,7 @@ namespace Aronex
             stripContent.sizeDelta = new Vector2(n * (CardW + CardGap), 0f);
         }
 
-        void StripCard(int i, string title, RarityInfo r, WeaponDef gun, GunSkin skin, bool selected, bool locked, string corner, bool cornerIsPrice, System.Action onPick)
+        void StripCard(int i, string title, RarityInfo r, WeaponDef gun, GunSkin skin, bool selected, bool locked, string corner, bool cornerIsPrice, System.Action onPick, Attachments.Loadout att = null)
         {
             var c = Card(stripContent, "Card_" + title, r.color, locked ? 0.55f : 1f, true);
             Place(c.rectTransform, new Vector2(0f, 0.5f), new Vector2(i * (CardW + CardGap), 0f), new Vector2(CardW, CardH), new Vector2(0f, 0.5f));
@@ -377,7 +415,7 @@ namespace Aronex
                 var img = Raw(c.transform, "Thumb", null, locked ? new Color(0.75f, 0.75f, 0.8f, 0.9f) : Color.white);
                 Place(img.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(CardW - 20f, (CardW - 20f) / 2f), new Vector2(0.5f, 1f));
                 img.enabled = false;
-                waiting.Add((img, gun, skin));   // pictures are rendered one per frame so the screen opens at once
+                waiting.Add((img, gun, skin, att ?? Attachments.Of(gun)));   // pictures are rendered one per frame so the screen opens at once
             }
             var band = Img(c.transform, "Band", new Color(0f, 0f, 0f, 0.55f));
             band.rectTransform.anchorMin = new Vector2(0f, 0f); band.rectTransform.anchorMax = new Vector2(1f, 0f);
@@ -398,7 +436,7 @@ namespace Aronex
             }
             if (!string.IsNullOrEmpty(corner))
             {
-                var col = corner == "EQUIPPED" ? Palette.Lime : cornerIsPrice ? Palette.Gold : Dim60;
+                var col = corner == "EQUIPPED" || corner == "FITTED" ? Palette.Lime : cornerIsPrice ? Palette.Gold : Dim60;
                 var ct = Pill(c.transform, (cornerIsPrice ? "● " : "") + corner, new Color(0f, 0f, 0f, 0.6f), col, new Vector2(1f, 1f), new Vector2(-70f, -26f), new Vector2(124f, 34f), 18);
                 ct.color = col;
             }
@@ -446,6 +484,82 @@ namespace Aronex
                     });
                 b.interactable = can;
             }
+        }
+
+        // ---------------- attachments ----------------
+
+        static RarityInfo AttRarity(AttDef a)
+        {
+            if (a.price >= 240) return new RarityInfo { name = "LEGENDARY", color = Palette.Gold };
+            if (a.price >= 150) return new RarityInfo { name = "EPIC", color = Palette.Magenta };
+            if (a.price >= 80) return new RarityInfo { name = "RARE", color = Palette.Cyan };
+            if (a.price > 0) return new RarityInfo { name = "UNCOMMON", color = Palette.Lime };
+            return new RarityInfo { name = "STOCK", color = new Color(0.6f, 0.62f, 0.68f) };
+        }
+
+        /// <summary>One row per slot (optic, grip, muzzle, laser): what is fitted. Tap a row to shop that slot.</summary>
+        void RefreshAttSlots()
+        {
+            for (int i = attList.childCount - 1; i >= 0; i--) Destroy(attList.GetChild(i).gameObject);
+            var w = previewDef;
+            for (int k = 0; k < Attachments.Slots.Length; k++)
+            {
+                var sl = Attachments.Slots[k];
+                var opts = Attachments.Options(w, sl);
+                bool can = opts.Length > 0 && !(sl == AttSlot.Optic && opts.Length == 1);
+                bool sel = sl == attSlot;
+                var row = Card(attList, "Slot_" + sl, sel ? Palette.Cyan : new Color(0.6f, 0.62f, 0.68f), sel ? 0.75f : 0.35f);
+                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -k * 98f), new Vector2(560f, 86f), new Vector2(0.5f, 1f));
+                var nm = Txt(row.transform, Attachments.SlotName(sl), 20, sel ? Palette.Cyan : Dim60, TextAnchor.MiddleLeft);
+                Place(nm.rectTransform, new Vector2(0f, 0.5f), new Vector2(22f, 16f), new Vector2(200f, 30f), new Vector2(0f, 0.5f));
+                var fitted = Attachments.Fitted(w, sl);
+                string val = fitted != null ? fitted.name : can ? "EMPTY" : "-";
+                string sub = !can ? (sl == AttSlot.Optic ? "Iron sights only" : sl == AttSlot.Muzzle ? "Cannot take a suppressor" : "Does not fit this gun")
+                           : sl == AttSlot.Optic ? "Up to " + Attachments.Get(opts[opts.Length - 1]).name : opts.Length + " to choose from";
+                var v = Txt(row.transform, val, 28, can ? Color.white : Dim60, TextAnchor.MiddleLeft);
+                v.fontStyle = FontStyle.BoldAndItalic;
+                Place(v.rectTransform, new Vector2(0f, 0.5f), new Vector2(22f, -16f), new Vector2(300f, 40f), new Vector2(0f, 0.5f));
+                var st = Txt(row.transform, sub, 18, Dim60, TextAnchor.MiddleRight, FontStyle.Normal);
+                Place(st.rectTransform, new Vector2(1f, 0.5f), new Vector2(-22f, 0f), new Vector2(260f, 30f), new Vector2(1f, 0.5f));
+                if (!can) continue;
+                var b = row.gameObject.AddComponent<Button>();
+                b.onClick.AddListener(() => { attSlot = sl; previewAtt = null; previewBare = false; Sfx.Play("beep", 0.3f, 1.7f); RefreshArmory(); });
+            }
+        }
+
+        void RefreshAttAction(WeaponDef w, bool owned, Color grey)
+        {
+            var fitted = Attachments.Fitted(w, attSlot);
+            var a = previewBare ? null : previewAtt ?? fitted;
+            if (a == null)
+            {
+                if (fitted == null) SetAction("NOTHING FITTED", grey, false, "Pick an attachment below", null);
+                else SetAction("REMOVE " + fitted.name, Palette.Cyan, owned, owned ? "" : "Buy the " + w.name + " in GUNS first", () => { Attachments.Remove(w, attSlot); AttChanged(w); });
+                return;
+            }
+            if (a == fitted) { SetAction("FITTED", grey, false, a.info, null); return; }
+            if (Attachments.Owns(w, a))
+            {
+                if (!owned) SetAction("GET THE GUN FIRST", grey, false, "Buy the " + w.name + " in GUNS", null);
+                else SetAction("FIT " + a.name, Palette.Cyan, true, a.info, () => { Attachments.Fit(w, a); AttChanged(w); });
+                return;
+            }
+            if (Economy.Coins < a.price) { NeedCoins(a.price); return; }
+            SetAction("BUY   " + a.price, Palette.Gold, true, "Yours for every gun that takes it", () =>
+            {
+                if (!Attachments.Buy(a)) { Sfx.Play("click", 0.6f); return; }
+                Sfx.Play("coin", 0.7f);
+                if (owned) Attachments.Fit(w, a);
+                AttChanged(w);
+            });
+        }
+
+        void AttChanged(WeaponDef w)
+        {
+            Sfx.Play("levelup", 0.4f, 1.4f);
+            previewAtt = null; previewBare = false;
+            if (Economy.Equipped.id == w.id || w.id == "p9") PlayerWeapon.I.SetLoadout(Economy.Equipped);
+            RefreshArmory(); RefreshMenu();
         }
     }
 }

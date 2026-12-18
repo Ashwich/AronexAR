@@ -6,7 +6,7 @@ def sub(m, sel):
     """Only the triangles in sel."""
     t = m["tri"][sel]
     u, inv = np.unique(t, return_inverse=True)
-    return dict(name=m["name"], p=m["p"][u], n=m["n"][u], uv=m["uv"][u], uv2=m["uv2"][u], tri=inv.reshape(-1, 3), mi=m["mi"][sel], mats=m["mats"])
+    return dict(name=m.get("name", ""), p=m["p"][u], n=m["n"][u], uv=m["uv"][u], uv2=m["uv2"][u], tri=inv.reshape(-1, 3), mi=m["mi"][sel], mats=m["mats"])
 
 
 def islands(m):

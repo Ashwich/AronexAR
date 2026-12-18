@@ -26,7 +26,7 @@ namespace Aronex
         public float damage, interval, reload, spreadHip, spreadAds, kick, range = 60f, hipYaw = -9f, adsZoom = 1f, startMags = 3f, maxMags = 6f, sway = 1f;
         public AmmoType ammo;
         public FireMode mode;
-        public bool shellReload, scope;
+        public bool shellReload;
         public Vector3 hipOffset;   // extra camera-space nudge for the hip pose
 
         public float Dps => damage * pellets / interval;
@@ -57,7 +57,7 @@ namespace Aronex
             new WeaponDef { id = "b12", name = "BREAKER-12",    kind = "SHOTGUN",  sound = "gun_shotgun", ammo = AmmoType.Shell,  price = 150, damage = 16f, pellets = 8, interval = 0.85f, mode = FireMode.Pump, mag = 6,
                             reload = 0.55f, shellReload = true, spreadHip = 6.5f, spreadAds = 4.5f, kick = 8f, range = 25f },
             new WeaponDef { id = "ls",  name = "LONGSHOT .308", kind = "SNIPER",   sound = "gun_sniper",  ammo = AmmoType.Heavy,  price = 250, damage = 150f, interval = 1.25f, mode = FireMode.Bolt, mag = 5, reload = 2.3f,
-                            spreadHip = 5f, spreadAds = 0.02f, kick = 9f, scope = true, range = 120f, sway = 1.2f },
+                            spreadHip = 5f, spreadAds = 0.02f, kick = 9f, range = 120f, sway = 1.2f },
             new WeaponDef { id = "de",  name = "EAGLE .50",     kind = "HAND CANNON", sound = "gun_magnum", ammo = AmmoType.Pistol, price = 220, damage = 78f, interval = 0.3f, mode = FireMode.Semi, mag = 7, reload = 1.75f,
                             spreadHip = 1.8f, spreadAds = 0.28f, kick = 8f, hipYaw = -5f, sway = 1.1f },
             // Revolvers: big damage, six rounds.
@@ -198,6 +198,7 @@ namespace Aronex
             u.spreadHip = b.spreadHip * st;
             u.spreadAds = b.spreadAds * st;
             u.kick = b.kick * st;
+            Attachments.Apply(u, Attachments.Of(b));
             return u;
         }
 
