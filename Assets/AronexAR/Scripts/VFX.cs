@@ -250,34 +250,35 @@ namespace Aronex
 
         // ---------------- bullet holes ----------------
 
-        static Material holeMat;
+        static Sprite holeSprite;
         static readonly Queue<BulletHoleMark> holes = new Queue<BulletHoleMark>();
         const int MaxHoles = 60;
 
-        /// <summary>A dark hole with a scorched ring where a shot hit a wall or the floor. Fades away after ~10 s.</summary>
+        /// <summary>
+        /// A bullet mark where a shot hit a wall or the floor: dark hole, a ring of chipped paint/plaster and a few
+        /// cracks. Drawn as a sprite (the sprite shader works the same on every phone). Fades away after ~10 s.
+        /// </summary>
         public static void BulletHole(Vector3 pos, Vector3 normal, Transform surface)
         {
             if (normal.sqrMagnitude < 0.01f) return;
-            if (holeMat == null) holeMat = MakeHoleMat();
+            if (holeSprite == null) holeSprite = MakeHoleSprite();
             while (holes.Count >= MaxHoles)
             {
                 var old = holes.Dequeue();
                 if (old != null) Object.Destroy(old.gameObject);
             }
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Object.Destroy(go.GetComponent<Collider>());
-            go.name = "BulletHole";
-            go.transform.position = pos + normal * 0.002f;
+            var go = new GameObject("BulletHole");
+            go.transform.position = pos + normal.normalized * 0.003f;
             go.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-            go.transform.localScale = Vector3.one * Random.Range(0.045f, 0.07f);
-            // Follow moving walls only if the surface is not scaled oddly (the floor collider is scaled huge).
+            float size = Random.Range(0.035f, 0.05f);
+            go.transform.localScale = Vector3.one * size / (holeSprite.rect.width / holeSprite.pixelsPerUnit);
             if (surface != null && Mathf.Abs(surface.lossyScale.x - 1f) < 0.01f && Mathf.Abs(surface.lossyScale.y - 1f) < 0.01f) go.transform.SetParent(surface, true);
-            var r = go.GetComponent<MeshRenderer>();
-            r.sharedMaterial = holeMat;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var r = go.AddComponent<SpriteRenderer>();
+            r.sprite = holeSprite;
+            r.color = Color.white;
+            r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
-            var m = go.AddComponent<BulletHoleMark>();
-            holes.Enqueue(m);
+            holes.Enqueue(go.AddComponent<BulletHoleMark>());
         }
 
         public static void ClearHoles()
@@ -285,31 +286,49 @@ namespace Aronex
             while (holes.Count > 0) { var h = holes.Dequeue(); if (h != null) Object.Destroy(h.gameObject); }
         }
 
-        static Material MakeHoleMat()
+        static Sprite MakeHoleSprite()
         {
-            const int N = 64;
-            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "BulletHole" };
-            var px = new Color32[N * N];
-            var rnd = new System.Random(7);
+            const int N = 128;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "BulletHole", filterMode = FilterMode.Bilinear };
+            var px = new Color[N * N];
+            var rnd = new System.Random(11);
+            // A few radial cracks, each with its own angle and length.
+            var cracks = new (float ang, float len, float w)[7];
+            for (int i = 0; i < cracks.Length; i++) cracks[i] = ((float)(rnd.NextDouble() * Mathf.PI * 2), 0.45f + (float)rnd.NextDouble() * 0.45f, 0.018f + (float)rnd.NextDouble() * 0.012f);
             for (int y = 0; y < N; y++)
                 for (int x = 0; x < N; x++)
                 {
                     float dx = (x + 0.5f) / N * 2f - 1f, dy = (y + 0.5f) / N * 2f - 1f;
                     float ang = Mathf.Atan2(dy, dx);
-                    float d = Mathf.Sqrt(dx * dx + dy * dy) * (1f + 0.12f * Mathf.Sin(ang * 7f) + 0.06f * Mathf.Sin(ang * 13f + 1f));
-                    float core = 1f - Mathf.SmoothStep(0.16f, 0.24f, d);                 // the hole
-                    float ring = (1f - Mathf.SmoothStep(0.3f, 0.95f, d)) * 0.75f;         // scorch / chipped paint
-                    float noise = (float)rnd.NextDouble() * 0.25f;
-                    float a = Mathf.Clamp01(Mathf.Max(core, ring * (0.75f + noise)));
-                    float v = Mathf.Lerp(0.16f, 0.015f, core);
-                    px[y * N + x] = new Color(v, v * 0.95f, v * 0.9f, a);
+                    float rr = Mathf.Sqrt(dx * dx + dy * dy);
+                    float wob = 1f + 0.1f * Mathf.Sin(ang * 5f + 0.7f) + 0.07f * Mathf.Sin(ang * 11f + 2f) + 0.05f * Mathf.Sin(ang * 23f);
+                    float d = rr * wob;
+                    float noise = (float)rnd.NextDouble();
+                    // 1. the hole itself: black, slightly soft edge
+                    float hole = 1f - Mathf.SmoothStep(0.17f, 0.22f, d);
+                    // 2. dark burnt/shadowed rim just around it
+                    float rim = (1f - Mathf.SmoothStep(0.22f, 0.36f, d)) * (1f - hole);
+                    // 3. chipped paint: a lighter, broken ring further out
+                    float chip = Mathf.SmoothStep(0.3f, 0.36f, d) * (1f - Mathf.SmoothStep(0.5f, 0.62f, d * (0.9f + noise * 0.2f)));
+                    chip *= Mathf.Clamp01(0.55f + 0.45f * Mathf.Sin(ang * 7f + 1.3f) + (noise - 0.5f) * 0.6f);
+                    // 4. hairline cracks
+                    float crack = 0f;
+                    foreach (var c in cracks)
+                    {
+                        float da = Mathf.Abs(Mathf.DeltaAngle(ang * Mathf.Rad2Deg, c.ang * Mathf.Rad2Deg)) * Mathf.Deg2Rad * rr;
+                        if (rr > 0.2f && rr < c.len) crack = Mathf.Max(crack, (1f - Mathf.SmoothStep(0f, c.w, da)) * (1f - rr / c.len));
+                    }
+                    Color col = new Color(0f, 0f, 0f, 0f);
+                    col = Color.Lerp(col, new Color(0.78f, 0.76f, 0.72f, 0.85f), chip);      // exposed plaster
+                    col = Color.Lerp(col, new Color(0.12f, 0.11f, 0.1f, 0.85f), crack * 0.8f);
+                    col = Color.Lerp(col, new Color(0.16f, 0.14f, 0.12f, 0.9f), rim);
+                    col = Color.Lerp(col, new Color(0.02f, 0.02f, 0.02f, 1f), hole);
+                    if (d > 0.9f) col.a = 0f;
+                    px[y * N + x] = col;
                 }
-            tex.SetPixels32(px);
+            tex.SetPixels(px);
             tex.Apply(true);
-            var mat = new Material(Mats.ParticlesAlpha) { name = "BulletHole", mainTexture = tex };
-            mat.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));   // particle shader: 0.5 = unchanged
-            mat.renderQueue = 2990;
-            return mat;
+            return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
         }
 
         public static void Goo(Vector3 pos, int count = 12)
@@ -425,11 +444,9 @@ namespace Aronex
     public class BulletHoleMark : MonoBehaviour
     {
         float t;
-        MaterialPropertyBlock mpb;
-        MeshRenderer r;
-        static readonly int Tint = Shader.PropertyToID("_TintColor");
+        SpriteRenderer r;
 
-        void Awake() { r = GetComponent<MeshRenderer>(); mpb = new MaterialPropertyBlock(); }
+        void Awake() { r = GetComponent<SpriteRenderer>(); }
 
         void Update()
         {
@@ -437,8 +454,7 @@ namespace Aronex
             if (t < 10f) return;
             float a = 1f - (t - 10f) / 2f;
             if (a <= 0f) { Destroy(gameObject); return; }
-            mpb.SetColor(Tint, new Color(0.5f, 0.5f, 0.5f, 0.5f * a));
-            r.SetPropertyBlock(mpb);
+            if (r != null) r.color = new Color(1f, 1f, 1f, a);
         }
     }
 }

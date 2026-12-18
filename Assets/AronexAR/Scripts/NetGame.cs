@@ -23,7 +23,7 @@ namespace Aronex
         public class Player
         {
             public byte id, team;
-            public string name = "", gun = "p9";
+            public string name = "", gun = Weapons.Sidearm;
             public int kills, deaths;
             public float hp = 100f;
             public bool alive = true, ready;

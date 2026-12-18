@@ -259,13 +259,14 @@ namespace Aronex
 
         void RefreshAction()
         {
+            actionBtn.gameObject.SetActive(true);
             var w = previewDef;
             bool owned = Economy.Owns(w);
             var grey = new Color(1f, 1f, 1f, 0.12f);
             if (armoryTab == 3) { RefreshAttAction(w, owned, grey); return; }
             if (armoryTab == 1)
             {
-                if (owned) SetAction("UPGRADES", grey, false, "Upgrades are kept forever", null);
+                if (owned) { SetAction("", grey, false, "", null); actionBtn.gameObject.SetActive(false); return; }
                 else if (Economy.Coins >= w.price) SetAction("BUY   " + w.price, Palette.Gold, true, "Buy the gun to upgrade it", () => BuyGun(w));
                 else NeedCoins(w.price);
                 return;
@@ -423,7 +424,9 @@ namespace Aronex
             band.rectTransform.anchoredPosition = Vector2.zero;
             var t = Txt(band.transform, title, 22, Color.white, TextAnchor.MiddleLeft);
             t.fontStyle = FontStyle.BoldAndItalic;
-            Place(t.rectTransform, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(190f, 40f), new Vector2(0f, 0.5f));
+            t.resizeTextForBestFit = true; t.resizeTextMinSize = 12; t.resizeTextMaxSize = 22;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Place(t.rectTransform, new Vector2(0f, 0.5f), new Vector2(14f, 0f), new Vector2(168f, 40f), new Vector2(0f, 0.5f));
             var rt = Txt(band.transform, r.name, 15, r.color, TextAnchor.MiddleRight);
             Place(rt.rectTransform, new Vector2(1f, 0.5f), new Vector2(-12f, 0f), new Vector2(110f, 30f), new Vector2(1f, 0.5f));
             if (locked)
@@ -454,15 +457,15 @@ namespace Aronex
                 var st = Economy.Stats[k];
                 int lv = Economy.UpgradeLevel(w, st);
                 var row = Card(upgList, "Upg_" + st, Palette.Lime, 0.4f);
-                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -k * 132f), new Vector2(620f, 120f), new Vector2(0.5f, 1f));
-                var nm = Txt(row.transform, Economy.StatName(st), 30, Color.white, TextAnchor.MiddleLeft);
-                Place(nm.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -32f), new Vector2(380f, 44f), new Vector2(0f, 0.5f));
-                var inf = Txt(row.transform, Economy.StatInfo(st), 19, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
-                Place(inf.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -66f), new Vector2(390f, 30f), new Vector2(0f, 0.5f));
+                Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -k * 112f), new Vector2(620f, 102f), new Vector2(0.5f, 1f));
+                var nm = Txt(row.transform, Economy.StatName(st), 28, Color.white, TextAnchor.MiddleLeft);
+                Place(nm.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -26f), new Vector2(380f, 40f), new Vector2(0f, 0.5f));
+                var inf = Txt(row.transform, Economy.StatInfo(st), 18, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
+                Place(inf.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -56f), new Vector2(390f, 28f), new Vector2(0f, 0.5f));
                 for (int p = 0; p < Economy.MaxUpgrade; p++)
                 {
                     var pip = Img(row.transform, "Pip", p < lv ? Palette.Lime : new Color(1f, 1f, 1f, 0.15f));
-                    Place(pip.rectTransform, new Vector2(0f, 1f), new Vector2(24f + p * 70f, -100f), new Vector2(60f, 10f), new Vector2(0f, 0.5f));
+                    Place(pip.rectTransform, new Vector2(0f, 1f), new Vector2(24f + p * 70f, -84f), new Vector2(60f, 9f), new Vector2(0f, 0.5f));
                 }
                 if (lv >= Economy.MaxUpgrade)
                 {
@@ -479,7 +482,7 @@ namespace Aronex
                         if (!Economy.BuyUpgrade(w, sst)) { Sfx.Play("click", 0.6f); return; }
                         Sfx.Play("coin", 0.7f);
                         Sfx.Play("levelup", 0.5f, 1.3f);
-                        if (Economy.Equipped.id == w.id || w.id == "p9") PlayerWeapon.I.SetLoadout(Economy.Equipped);
+                        if (Economy.Equipped.id == w.id || w.id == Weapons.Sidearm) PlayerWeapon.I.SetLoadout(Economy.Equipped);
                         RefreshArmory();
                     });
                 b.interactable = can;
@@ -558,7 +561,7 @@ namespace Aronex
         {
             Sfx.Play("levelup", 0.4f, 1.4f);
             previewAtt = null; previewBare = false;
-            if (Economy.Equipped.id == w.id || w.id == "p9") PlayerWeapon.I.SetLoadout(Economy.Equipped);
+            if (Economy.Equipped.id == w.id || w.id == Weapons.Sidearm) PlayerWeapon.I.SetLoadout(Economy.Equipped);
             RefreshArmory(); RefreshMenu();
         }
     }

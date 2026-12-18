@@ -46,7 +46,7 @@ namespace Aronex
             return null;
         }
 
-        static readonly string[] Handguns = { "p9", "n9", "de", "kr", "ch" };
+        static readonly string[] Handguns = { "n9", "de", "kr", "ch" };
         public static bool Handgun(WeaponDef w) => System.Array.IndexOf(Handguns, w.id) >= 0;
 
         /// <summary>What a gun can take in a slot, best last. Optic lists start with the gun's free sight.</summary>
@@ -67,7 +67,7 @@ namespace Aronex
                 case AttSlot.Grip:
                     return w.id == "m4" || w.id == "scar" || w.id == "ar7" || w.id == "m248" ? new[] { "vg", "ag" } : new string[0];
                 case AttSlot.Muzzle:
-                    return w.id == "p9" || w.id == "n9" || w.id == "de" || w.id == "ar7" || w.id == "m4" || w.id == "scar" || w.id == "ls" ? new[] { "sup" } : new string[0];
+                    return w.id == "n9" || w.id == "de" || w.id == "ar7" || w.id == "m4" || w.id == "scar" || w.id == "ls" ? new[] { "sup" } : new string[0];
                 default:
                     return w.id == "ls" ? new string[0] : new[] { "las" };
             }
@@ -185,7 +185,7 @@ namespace Aronex
                     if (m != null)
                     {
                         Vector3 axis = m.File.Marker("axis"), back = m.File.Marker("back");
-                        float relief = l.optic.overlay ? 0.07f : 0.12f;
+                        float relief = l.optic.overlay ? 0.1f : 0.12f;
                         f.eye = new Vector3(rail.x + axis.x, rail.y + axis.y, Mathf.Min(f.eye.z, rail.z + back.z - relief));
                         var irons = gun.Part("Irons");
                         if (irons != null) irons.gameObject.SetActive(false);

@@ -229,6 +229,26 @@ namespace Aronex
             return f;
         }
 
+        /// <summary>A settings cog: 8 teeth around a ring.</summary>
+        static Sprite GearSprite()
+        {
+            const int n = 128;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, true);
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = x + 0.5f - n / 2f, dy = y + 0.5f - n / 2f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy), ang = Mathf.Atan2(dy, dx);
+                    float tooth = Mathf.Clamp01((Mathf.Cos(ang * 8f) - 0.25f) * 4f);           // 8 square-ish teeth
+                    float outerR = Mathf.Lerp(44f, 60f, tooth);
+                    float a = Mathf.Clamp01(outerR - d) * Mathf.Clamp01(d - 19f);             // ring with a hole
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            t.Apply(true);
+            t.wrapMode = TextureWrapMode.Clamp;
+            return Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        }
+
         static Sprite MakeCircleSprite(bool hollow)
         {
             const int n = 128;
@@ -305,28 +325,31 @@ namespace Aronex
             Glow(title, Palette.Cyan, 2f);
             Pill(menu.transform, "AR", Palette.Magenta, Color.white, new Vector2(0f, 1f), new Vector2((logoTex != null ? 170f : 60f) + 300f, -66f), new Vector2(64f, 40f), 26);
 
-            float nx = 640f;
+            float nx = 600f;
             foreach (var (label, act, on) in new (string, System.Action, bool)[] {
                 ("PLAY", (System.Action)(() => { }), true),
                 ("ARMORY", (System.Action)ShowArmory, false),
                 ("SQUAD", (System.Action)(() => GameManager.I.OpenMultiplayer()), false),
                 ("CONTROLS", (System.Action)ShowEditor, false) })
             {
-                var tab = FlatBtn(menu.transform, label, new Color(0f, 0f, 0f, 0f), on ? Color.white : Dim60, new Vector2(0f, 1f), new Vector2(nx, -66f), new Vector2(190f, 70f), 28, act);
+                var tab = FlatBtn(menu.transform, label, new Color(0f, 0f, 0f, 0f), on ? Color.white : Dim60, new Vector2(0f, 1f), new Vector2(nx, -66f), new Vector2(165f, 70f), 26, act);
                 if (on)
                 {
                     var u = Img(tab.transform, "Underline", Palette.Cyan);
                     Place(u.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(120f, 5f));
                 }
-                nx += 200f;
+                nx += 170f;
             }
 
             // Level badge, coins, settings (right side of the top bar)
             menuCoins = CoinPill(menu.transform, new Vector2(1f, 1f), new Vector2(-150f, -66f));
-            var gear = FlatBtn(menu.transform, "SETTINGS", new Color(1f, 1f, 1f, 0.08f), Color.white, new Vector2(1f, 1f), new Vector2(-70f, -66f), new Vector2(110f, 64f), 18, ShowSettings);
-            gear.GetComponentInChildren<Text>().text = "SET-\nTINGS";
+            var gear = FlatBtn(menu.transform, "", new Color(1f, 1f, 1f, 0.08f), Color.white, new Vector2(1f, 1f), new Vector2(-62f, -66f), new Vector2(80f, 64f), 18, ShowSettings);
+            gear.name = "Btn_Settings";
+            var gi = Img(gear.transform, "Gear", Color.white);
+            gi.sprite = GearSprite(); gi.raycastTarget = false;
+            Place(gi.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f, 46f));
             var lvl = Img(menu.transform, "LevelBadge", new Color(0f, 0f, 0f, 0.45f));
-            Place(lvl.rectTransform, new Vector2(1f, 1f), new Vector2(-400f, -66f), new Vector2(300f, 64f), new Vector2(1f, 0.5f));
+            Place(lvl.rectTransform, new Vector2(1f, 1f), new Vector2(-385f, -66f), new Vector2(300f, 64f), new Vector2(1f, 0.5f));
             Glow(lvl, Palette.Cyan, 1.5f);
             var ringImg = Img(lvl.transform, "Ring", Palette.Cyan);
             ringImg.sprite = ring;
@@ -512,7 +535,7 @@ namespace Aronex
             Glow(feedText, Color.black, 1.5f);
 
             // Bottom-centre: gun + ammo above the health bar
-            gunText = Txt(hud.transform, "P9 VIPER", 26, new Color(1f, 1f, 1f, 0.75f), TextAnchor.LowerCenter);
+            gunText = Txt(hud.transform, "", 26, new Color(1f, 1f, 1f, 0.75f), TextAnchor.LowerCenter);
             Place(gunText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(600f, 36f), new Vector2(0.5f, 0f));
             ammoText = Txt(hud.transform, "15 / 15", 54, Color.white, TextAnchor.LowerCenter);
             Place(ammoText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 84f), new Vector2(600f, 70f), new Vector2(0.5f, 0f));
@@ -877,9 +900,12 @@ namespace Aronex
             shownCoins = -1;
         }
 
-        public void SetScope(bool on, AttDef optic = null)
+        public void SetScope(bool on, AttDef optic = null, float alpha = 1f)
         {
             if (scopeRoot == null) return;
+            var cg = scopeRoot.GetComponent<CanvasGroup>() ?? scopeRoot.AddComponent<CanvasGroup>();
+            cg.alpha = alpha;
+            cg.blocksRaycasts = false; cg.interactable = false;
             if (on && optic != null && reticles != null)
             {
                 int k = optic.zoom < 3f ? 0 : optic.zoom < 5f ? 1 : 2;

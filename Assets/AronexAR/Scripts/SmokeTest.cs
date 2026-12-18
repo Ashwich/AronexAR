@@ -160,10 +160,10 @@ namespace Aronex
             Shot("02c_skins");
             // Attachments: own them all for the test and fit a few, then look at the ATTACH tab.
             PlayerPrefs.SetString("aronex_att_owned", "rd,holo,sc2,sc4,sc6,sc8,vg,ag,sup,las");
-            foreach (var (g, ids) in new[] { ("m4", "rd vg las"), ("scar", "sc6 ag sup"), ("ls", "sc8 sup"), ("p9", "rd sup las"),
+            foreach (var (g, ids) in new[] { ("m4", "rd vg las"), ("scar", "sc6 ag sup"), ("ls", "sc8 sup"), ("n9", "rd sup las"),
                                               ("m248", "sc4 vg"), ("ar7", "holo ag sup"), ("vx9", "sc2 las"), ("de", "rd"), ("kr", "rd las") })
                 foreach (var a in ids.Split(' ')) Attachments.Fit(Weapons.Get(g), Attachments.Get(a));
-            foreach (var g in new[] { "p9", "b12", "scar", "ls" })
+            foreach (var g in new[] { "n9", "b12", "scar", "ls" })
                 log.AppendLine("[att] " + g + " optics: " + string.Join(",", Attachments.Options(Weapons.Get(g), AttSlot.Optic)));
             UIManager.I.ArmoryTab(3);
             yield return Wait(2.5f);
@@ -189,12 +189,12 @@ namespace Aronex
             UIManager.I.ShowMenu();
             GameManager.I.StartGame(GameMode.ZombieSurvival);
             yield return Wait(4f);
-            Shot("04_hud_p9");
+            Shot("04_hud_n9");
             var pw = PlayerWeapon.I;
             for (int i = 0; i < 4; i++) { pw.PressFire(); yield return Wait(0.03f); pw.ReleaseFire(); yield return Wait(0.25f); }
             pw.PressFire();
             yield return Wait(0.02f);
-            Shot("05_p9_fire");
+            Shot("05_n9_fire");
             pw.ReleaseFire();
 
             foreach (var id in new[] { "m4", "scar", "m248", "de", "n9", "ar7", "vx9", "b12", "ls", "kr", "ch" })
@@ -248,7 +248,7 @@ namespace Aronex
             }
 
             Step("optics");
-            foreach (var id in new[] { "scar", "m4", "ls", "p9", "ar7", "vx9", "kr" })
+            foreach (var id in new[] { "scar", "m4", "ls", "n9", "ar7", "vx9", "kr" })
             {
                 var def = Weapons.Get(id);
                 Economy.Buy(def); Economy.Equip(def); pw.SetLoadout(def);
@@ -271,10 +271,25 @@ namespace Aronex
                 yield return Wait(1f);
                 for (int i = 0; i < 6; i++) { pw.PressFire(); yield return Wait(0.05f); pw.ReleaseFire(); yield return Wait(0.15f); }
                 yield return Wait(0.3f);
+                // Close-up: a few marks on a wall right in front of the camera.
+                {
+                    var ct = ARRig.I.Cam.transform;
+                    var wall = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    wall.name = "TestWall";
+                    wall.transform.position = ct.position + ct.forward * 0.9f;
+                    wall.transform.rotation = Quaternion.LookRotation(ct.forward);
+                    wall.transform.localScale = new Vector3(1.2f, 1.2f, 1f);
+                    wall.GetComponent<Renderer>().sharedMaterial = Mats.Lit(new Color(0.85f, 0.83f, 0.8f));
+                    for (int i = 0; i < 5; i++)
+                        VFX.BulletHole(wall.transform.position + ct.right * (i - 2) * 0.09f + ct.up * ((i % 2) * 0.07f - 0.03f), -ct.forward, null);
+                    yield return Wait(0.2f);
+                    Shot("22b_bullet_holes_close");
+                    Destroy(wall);
+                }
                 Shot("22_bullet_holes");
                 int holes = 0;
                 foreach (var go in FindObjectsByType<BulletHoleMark>()) holes++;
-                log.AppendLine("[holes] " + holes + " bullet holes after 6 shots at the floor");
+                log.AppendLine("[holes] " + holes + " bullet holes after 6 shots at the floor (+5 test marks)");
                 if (holes == 0) { errors++; log.AppendLine("[holes] ERROR no bullet holes"); }
                 yield return Wait(12.5f);
                 int left = 0;

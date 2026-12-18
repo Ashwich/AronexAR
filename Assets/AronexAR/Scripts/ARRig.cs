@@ -222,8 +222,13 @@ namespace Aronex
         /// is scaled about the screen centre), so enemies and the room stay lined up. AR Foundation sets both again on
         /// every camera frame, so the zoomed versions are rebuilt from the latest frame here.
         /// </summary>
-        void LateUpdate()
+        void OnEnable() => Application.onBeforeRender += ApplyZoom;
+        void OnDisable() => Application.onBeforeRender -= ApplyZoom;
+        void LateUpdate() => ApplyZoom();
+
+        void ApplyZoom()
         {
+            if (Cam == null) return;
             float z = GameManager.I != null && GameManager.I.State == GameState.Playing ? Mathf.Clamp(Zoom, 1f, 10f) : 1f;
             if (Desktop)
             {

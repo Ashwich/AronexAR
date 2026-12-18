@@ -40,10 +40,8 @@ namespace Aronex
         public static readonly WeaponDef[] All =
         {
             // reload = length of the gun's own reload animation.
-            new WeaponDef { id = "p9",  name = "P9 VIPER",      kind = "PISTOL",   sound = "gun_pistol",  ammo = AmmoType.Pistol, price = 0,   damage = 30f, interval = 0.2f,  mode = FireMode.Semi, mag = 12, reload = 1.5f,
-                            spreadHip = 1.4f, spreadAds = 0.35f, kick = 3.5f, hipYaw = -5f, startMags = 4f, maxMags = 8f },
-            new WeaponDef { id = "n9",  name = "N9 TACTICAL",   kind = "PISTOL",   sound = "gun_n9",      ammo = AmmoType.Pistol, price = 60,  damage = 28f, interval = 0.15f, mode = FireMode.Semi, mag = 15, reload = 1.25f,
-                            spreadHip = 1.3f, spreadAds = 0.3f, kick = 2.8f, hipYaw = -5f },
+            new WeaponDef { id = "n9",  name = "N9 TACTICAL",   kind = "PISTOL",   sound = "gun_n9",      ammo = AmmoType.Pistol, price = 0,   damage = 28f, interval = 0.15f, mode = FireMode.Semi, mag = 15, reload = 1.25f,
+                            spreadHip = 1.3f, spreadAds = 0.3f, kick = 2.8f, hipYaw = -5f, startMags = 4f, maxMags = 8f },
             new WeaponDef { id = "vx9", name = "VX-9 VECTOR",   kind = "SMG",      sound = "gun_smg",     ammo = AmmoType.Pistol, price = 40,  damage = 16f, interval = 0.075f, mode = FireMode.Auto, mag = 32, reload = 1.7f,
                             spreadHip = 2.8f, spreadAds = 1.1f, kick = 1.5f },
             new WeaponDef { id = "ar7", name = "AR-7 RANGER",   kind = "RIFLE",    sound = "gun_rifle",   ammo = AmmoType.Rifle,  price = 90,  damage = 26f, interval = 0.11f, mode = FireMode.Auto, mag = 25, reload = 2.2f,
@@ -66,6 +64,9 @@ namespace Aronex
             new WeaponDef { id = "ch",  name = "CHRONO .45",    kind = "REVOLVER", sound = "gun_magnum",  ammo = AmmoType.Pistol, price = 180, damage = 72f, interval = 0.38f, mode = FireMode.Semi, mag = 6, reload = 2.1f,
                             spreadHip = 1.5f, spreadAds = 0.25f, kick = 6.5f, hipYaw = -5f },
         };
+
+        /// <summary>The free pistol everyone has, carried as the second gun.</summary>
+        public const string Sidearm = "n9";
 
         public static WeaponDef Get(string id)
         {
@@ -110,8 +111,8 @@ namespace Aronex
 
         static HashSet<string> OwnedSet()
         {
-            var set = new HashSet<string>(PlayerPrefs.GetString(KOwned, "p9").Split(','));
-            set.Add("p9");
+            var set = new HashSet<string>(PlayerPrefs.GetString(KOwned, Weapons.Sidearm).Split(','));
+            set.Add(Weapons.Sidearm);
             return set;
         }
 
@@ -132,7 +133,7 @@ namespace Aronex
         {
             get
             {
-                var w = Weapons.Get(PlayerPrefs.GetString(KGun, "p9"));
+                var w = Weapons.Get(PlayerPrefs.GetString(KGun, Weapons.Sidearm));
                 return Owns(w) ? w : Weapons.All[0];
             }
         }

@@ -115,7 +115,7 @@ namespace Aronex
             vmCam.cullingMask = 1 << VMLayer;
             vmCam.depth = cam.depth + 1;
             vmCam.fieldOfView = VMFov;
-            vmCam.nearClipPlane = 0.02f;
+            vmCam.nearClipPlane = 0.01f;
             vmCam.farClipPlane = 4f;
             vmCam.allowHDR = false;
             pivot = new GameObject("VMPivot").transform;
@@ -135,7 +135,7 @@ namespace Aronex
 
         // ================= loadout / model =================
 
-        /// <summary>Primary gun + the P9 pistol as a sidearm.</summary>
+        /// <summary>Primary gun + the N9 pistol as a sidearm.</summary>
         public void SetLoadout(WeaponDef primary)
         {
             slots.Clear();
@@ -145,9 +145,9 @@ namespace Aronex
             slots.Add(main);
             ammo.Add(main.mag);
             reserve.Add(StartReserve(main));
-            if (primary.id != "p9")
+            if (primary.id != Weapons.Sidearm)
             {
-                var side = Economy.Upgraded(Weapons.Get("p9"));
+                var side = Economy.Upgraded(Weapons.Get(Weapons.Sidearm));
                 slots.Add(side);
                 ammo.Add(side.mag);
                 reserve.Add(StartReserve(side));
@@ -667,12 +667,16 @@ namespace Aronex
             chambered = Ammo > 0;
             var ct = cam.transform;
             float spread = Mathf.Lerp(w.spreadHip, w.spreadAds, ads) + Mathf.Clamp01(velS.magnitude - 0.3f) * w.spreadHip * 0.5f;
-            Vector3 start = MuzzleWorld();
+            // Shots go through the middle of the screen (where the crosshair and sights are). On phones the AR
+            // camera's centre line can sit off the screen centre, so camera.forward is not used.
+            Vector3 aim = AimDir();
+            // Tracers leave the muzzle at the hip; when aiming they start on the sight line so they fly straight out.
+            Vector3 start = Vector3.Lerp(MuzzleWorld(), ct.position + aim * 0.45f - ct.up * 0.03f, Ease(ads) * 0.9f);
             bool anyHit = false, anyStrong = false;
             for (int p = 0; p < w.pellets; p++)
             {
                 Vector2 r = Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
-                Vector3 dir = (ct.forward + ct.right * r.x + ct.up * r.y).normalized;
+                Vector3 dir = (aim + ct.right * r.x + ct.up * r.y).normalized;
                 ShootRay(new Ray(ct.position, dir), w, start, ref anyHit, ref anyStrong, p == 0 || p % 2 == 0);
             }
             if (anyHit)
@@ -680,7 +684,7 @@ namespace Aronex
                 Sfx.Play(anyStrong ? "crit" : "hit", 0.4f, Random.Range(0.95f, 1.05f));
                 UIManager.I.HitMarker(anyStrong);
             }
-            if (NetGame.Active) NetGame.I.SendShotFx(start, ct.position + ct.forward * 30f);
+            if (NetGame.Active) NetGame.I.SendShotFx(start, ct.position + aim * 30f);
 
             // Feedback
             bool quiet = fit != null && fit.muzzleShift > 0f;
@@ -740,7 +744,7 @@ namespace Aronex
 
         void ShootRay(Ray ray, WeaponDef w, Vector3 start, ref bool anyHit, ref bool anyStrong, bool tracer)
         {
-            Vector3 end = ray.origin + ray.direction * w.range;
+            Vector3 end = ray.origin + ray.direction * Mathf.Min(w.range, 40f);   // a miss: the tracer fades out ahead
             Vector3 normal = -ray.direction;
             Collider col = null;
             const int mask = Physics.DefaultRaycastLayers;
@@ -788,6 +792,9 @@ namespace Aronex
             }
             if (tracer) VFX.Tracer(start, end, Color.Lerp(Skin.beam, FlashColor, 0.5f));
         }
+
+        /// <summary>Direction through the exact middle of the screen.</summary>
+        public Vector3 AimDir() => cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)).direction;
 
         /// <summary>World point in front of the main camera that lines up with the viewmodel muzzle on screen.</summary>
         public Vector3 MuzzleWorld()
@@ -973,11 +980,15 @@ namespace Aronex
             if (Attachments.Fitted(Weapons.Get(w.id), AttSlot.Grip)?.id == "ag") adsSpeed *= 1.25f;
             ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw && !Reloading ? 1f : 0f, dt * adsSpeed);
             float a = Ease(ads);
-            if (UIManager.I != null) UIManager.I.SetScope(Scoped && a > 0.95f, Optic);
+            // Magnified scopes: the scope view fades in over the last part of raising the gun and the zoom follows,
+            // so the big scope tube never fills the screen and nothing pops.
+            float scopeIn = Scoped ? Mathf.InverseLerp(0.72f, 0.94f, a) : 0f;
+            if (UIManager.I != null) UIManager.I.SetScope(scopeIn > 0f, Optic, scopeIn);
             if (UIManager.I != null) UIManager.I.SetSightDot(!Scoped && a > 0.85f ? Optic : null);
-            ARRig.Zoom = 1f + ((fit?.optic?.zoom ?? 1f) - 1f) * a;
+            float zoomTo = fit?.optic?.zoom ?? 1f;
+            ARRig.Zoom = Scoped ? 1f + (zoomTo - 1f) * Mathf.InverseLerp(0.85f, 1f, a) : 1f + (zoomTo - 1f) * a;
             UpdateLaser(a);
-            bool visible = !(Scoped && a > 0.95f);
+            bool visible = scopeIn < 0.9f;
             if (visible != shownOn)
             {
                 shownOn = visible;
@@ -1088,9 +1099,10 @@ namespace Aronex
             }
             var ct = cam.transform;
             float d = 25f;
-            if (Physics.Raycast(ct.position, ct.forward, out var hit, 25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) d = hit.distance;
+            var aimDir = AimDir();
+            if (Physics.Raycast(ct.position, aimDir, out var hit, 25f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) d = hit.distance;
             laserDot.SetActive(d < 25f);
-            laserDot.transform.position = ct.position + ct.forward * (d - 0.02f);
+            laserDot.transform.position = ct.position + aimDir * (d - 0.02f);
             laserDot.transform.localScale = Vector3.one * Mathf.Clamp(0.012f * d, 0.01f, 0.08f) * Random.Range(0.85f, 1.1f);
         }
     }
