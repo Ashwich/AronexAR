@@ -629,6 +629,30 @@ namespace Aronex
         }
 
         GameObject[] reticles;
+        GameObject sightDot, sightRing;
+
+        /// <summary>Aiming through a red dot or holo sight: its glowing reticle, drawn crisp at the screen centre.</summary>
+        public void SetSightDot(AttDef optic)
+        {
+            if (crosshair == null) return;
+            bool on = optic != null && (optic.id == "rd" || optic.id == "holo");
+            if (on && sightDot == null)
+            {
+                var parent = crosshair.transform.parent;
+                var d = Img(parent, "SightDot", new Color(1f, 0.12f, 0.08f, 0.95f)); d.sprite = circle; d.raycastTarget = false;
+                Place(d.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(11f, 11f));
+                sightDot = d.gameObject;
+                var r = Img(parent, "SightRing", new Color(1f, 0.15f, 0.1f, 0.85f)); r.sprite = ring; r.raycastTarget = false;
+                Place(r.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(84f, 84f));
+                sightRing = r.gameObject;
+            }
+            if (sightDot == null) return;
+            if (sightDot.activeSelf != on) sightDot.SetActive(on);
+            bool ringOn = on && optic.id == "holo";
+            if (sightRing.activeSelf != ringOn) sightRing.SetActive(ringOn);
+            bool cross = !on && (scopeRoot == null || !scopeRoot.activeSelf);
+            if (crosshair.gameObject.activeSelf != cross) crosshair.gameObject.SetActive(cross);
+        }
 
         void BuildGameOver()
         {

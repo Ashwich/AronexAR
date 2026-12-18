@@ -974,6 +974,7 @@ namespace Aronex
             ads = Mathf.MoveTowards(ads, adsTarget && act != Act.Swap && act != Act.Throw && !Reloading ? 1f : 0f, dt * adsSpeed);
             float a = Ease(ads);
             if (UIManager.I != null) UIManager.I.SetScope(Scoped && a > 0.95f, Optic);
+            if (UIManager.I != null) UIManager.I.SetSightDot(!Scoped && a > 0.85f ? Optic : null);
             ARRig.Zoom = 1f + ((fit?.optic?.zoom ?? 1f) - 1f) * a;
             UpdateLaser(a);
             bool visible = !(Scoped && a > 0.95f);
@@ -1070,7 +1071,7 @@ namespace Aronex
 
         void OnDisable()
         {
-            if (UIManager.I != null) UIManager.I.SetScope(false);
+            if (UIManager.I != null) { UIManager.I.SetScope(false); UIManager.I.SetSightDot(null); }
             ARRig.Zoom = 1f;
             if (laserDot != null) laserDot.SetActive(false);
         }
