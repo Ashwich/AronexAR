@@ -1,0 +1,347 @@
+using System;
+using Unity.InferenceEngine;
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+
+namespace Aronex
+{
+    /// <summary>
+    /// Finds a real person in the camera picture with Google's BlazePose (Apache 2.0, from Unity's
+    /// inference-engine-blaze-pose page) running on the phone through Unity Inference Engine: a detector finds the
+    /// person, then a landmark model gives 33 body points (head, shoulders, elbows, hands, hips, knees, feet).
+    /// The camera picture is captured exactly as it is shown on screen, so every point is a screen position.
+    /// Used in multiplayer: a shot counts when the middle of the screen is on the real body.
+    /// </summary>
+    public class PeopleTracker : MonoBehaviour
+    {
+        public static PeopleTracker I;
+
+        public enum Zone { None, Head, Body, Legs }
+
+        /// <summary>One person seen on screen. Points are viewport positions (0..1, origin bottom-left).</summary>
+        public class Body
+        {
+            public readonly Vector2[] pt = new Vector2[33];
+            public readonly float[] vis = new float[33];
+            public float score, time;
+        }
+
+        // BlazePose point numbers
+        public const int Nose = 0, LEar = 7, REar = 8, LShoulder = 11, RShoulder = 12, LElbow = 13, RElbow = 14,
+            LWrist = 15, RWrist = 16, LHip = 23, RHip = 24, LKnee = 25, RKnee = 26, LAnkle = 27, RAnkle = 28;
+
+        /// <summary>Limb lines, for drawing the hit flash along the body.</summary>
+        public static readonly int[,] Bones =
+        {
+            { LShoulder, RShoulder }, { LShoulder, LElbow }, { LElbow, LWrist }, { RShoulder, RElbow }, { RElbow, RWrist },
+            { LShoulder, LHip }, { RShoulder, RHip }, { LHip, RHip }, { LHip, LKnee }, { LKnee, LAnkle }, { RHip, RKnee }, { RKnee, RAnkle },
+        };
+
+        /// <summary>Multiplayer turns this on during a match.</summary>
+        public bool Active;
+        /// <summary>Play-test only: look at this picture instead of the camera.</summary>
+        public Texture TestImage;
+
+        /// <summary>The models loaded and run on this phone.</summary>
+        public bool Working => workers && failures < 6;
+        public float LastMs { get; private set; }
+        public string Info { get; private set; } = "";
+
+        Body body;            // latest result (null when nobody is seen)
+        Body shown;           // smoothed copy
+
+        /// <summary>The person seen in the last 0.45 s, or null.</summary>
+        public Body Seen => shown != null && Time.time - shown.time < 0.45f ? shown : null;
+
+        const int DetSize = 224, LmSize = 256, Anchors = 2254;
+        Worker det, lm;
+        Tensor<float> detIn, lmIn;
+        RenderTexture frame, detRT, lmRT;
+        Material affine;
+        float[,] anchors;
+        bool workers, busy;
+        int failures, frameNo, lmOut = -1, flagOut = -1;
+        float nextRun;
+        bool haveTrack; Vector2 trackC, trackTop;   // region to look at next time (frame pixels, y down)
+
+        public static void Create()
+        {
+            if (I != null) return;
+            I = new GameObject("PeopleTracker").AddComponent<PeopleTracker>();
+        }
+
+        void Awake() { I = this; }
+
+        void Start()
+        {
+            try
+            {
+                var detA = Resources.Load<ModelAsset>("AI/pose_detection");
+                var lmA = Resources.Load<ModelAsset>("AI/pose_landmarks_lite");
+                var csv = Resources.Load<TextAsset>("AI/pose_anchors");
+                var sh = Resources.Load<Shader>("AI/AffineSample");
+                if (detA == null || lmA == null || csv == null || sh == null) { Info = "models missing"; return; }
+                anchors = new float[Anchors, 2];
+                var lines = csv.text.Split('\n');
+                for (int i = 0; i < Anchors; i++)
+                {
+                    var v = lines[i].Split(',');
+                    anchors[i, 0] = float.Parse(v[0], System.Globalization.CultureInfo.InvariantCulture);
+                    anchors[i, 1] = float.Parse(v[1], System.Globalization.CultureInfo.InvariantCulture);
+                }
+                var backend = SystemInfo.supportsComputeShaders ? BackendType.GPUCompute : BackendType.CPU;
+                det = new Worker(ModelLoader.Load(detA), backend);
+                var lmModel = ModelLoader.Load(lmA);
+                lm = new Worker(lmModel, backend);
+                detIn = new Tensor<float>(new TensorShape(1, DetSize, DetSize, 3));
+                lmIn = new Tensor<float>(new TensorShape(1, LmSize, LmSize, 3));
+                detRT = new RenderTexture(DetSize, DetSize, 0, RenderTextureFormat.ARGB32);
+                lmRT = new RenderTexture(LmSize, LmSize, 0, RenderTextureFormat.ARGB32);
+                affine = new Material(sh);
+                workers = true;
+                Info = "ready (" + backend + ")";
+            }
+            catch (Exception e)
+            {
+                Info = "load failed: " + e.Message;
+                Debug.LogWarning("PeopleTracker " + Info);
+            }
+        }
+
+        void OnDestroy()
+        {
+            workers = false;
+            det?.Dispose(); lm?.Dispose(); detIn?.Dispose(); lmIn?.Dispose();
+            if (frame != null) frame.Release();
+            if (detRT != null) detRT.Release();
+            if (lmRT != null) lmRT.Release();
+        }
+
+        void Update()
+        {
+            if (!Working || busy) return;
+            if (!Active && TestImage == null) { body = null; shown = null; haveTrack = false; return; }
+            if (Time.time < nextRun) return;
+            nextRun = Time.time + 0.06f;
+            Run();
+        }
+
+        async void Run()
+        {
+            busy = true;
+            float t0 = Time.realtimeSinceStartup;
+            try
+            {
+                if (!Capture()) return;
+                frameNo++;
+                // Look for a person again every few runs (or when lost); otherwise follow the last one.
+                if (!haveTrack || frameNo % 5 == 0)
+                {
+                    bool found = await Detect();
+                    if (!found) { haveTrack = false; body = null; return; }
+                }
+                await Landmarks();
+                LastMs = (Time.realtimeSinceStartup - t0) * 1000f;
+            }
+            catch (Exception e)
+            {
+                failures++;
+                Info = "error: " + e.Message;
+                Debug.LogWarning("PeopleTracker " + Info);
+            }
+            finally { busy = false; }
+        }
+
+        /// <summary>The camera picture as it is on screen (or the test picture) into <see cref="frame"/>.</summary>
+        bool Capture()
+        {
+            int w, h;
+            if (TestImage != null) { w = TestImage.width; h = TestImage.height; }
+            else { w = Screen.width; h = Screen.height; }
+            float s = 384f / Mathf.Max(w, h);
+            int fw = Mathf.Max(16, Mathf.RoundToInt(w * s)), fh = Mathf.Max(16, Mathf.RoundToInt(h * s));
+            if (frame == null || frame.width != fw || frame.height != fh)
+            {
+                if (frame != null) frame.Release();
+                frame = new RenderTexture(fw, fh, 0, RenderTextureFormat.ARGB32);
+                haveTrack = false;
+            }
+            if (TestImage != null) { Graphics.Blit(TestImage, frame); return true; }
+            var bg = ARRig.I != null && ARRig.I.Cam != null ? ARRig.I.Cam.GetComponent<ARCameraBackground>() : null;
+            if (bg == null || bg.material == null || !bg.enabled) return false;
+            Graphics.Blit(null, frame, bg.material);
+            return true;
+        }
+
+        /// <summary>Samples the frame into <paramref name="rt"/>: output pixel (x, y down) -> frame pixel through A.</summary>
+        void Sample(RenderTexture rt, Tensor<float> tensor, Vector3 ax, Vector3 ay)
+        {
+            affine.SetVector("_Ax", ax);
+            affine.SetVector("_Ay", ay);
+            affine.SetVector("_Size", new Vector4(frame.width, frame.height, rt.width, 0f));
+            Graphics.Blit(frame, rt, affine);
+            TextureConverter.ToTensor(rt, tensor, new TextureTransform().SetTensorLayout(TensorLayout.NHWC));
+        }
+
+        async Awaitable<bool> Detect()
+        {
+            float W = frame.width, H = frame.height, S = Mathf.Max(W, H), k = S / DetSize;
+            float ox = (W - S) * 0.5f, oy = (H - S) * 0.5f;
+            Sample(detRT, detIn, new Vector3(k, 0f, ox), new Vector3(0f, k, oy));
+            det.Schedule(detIn);
+            var a = det.PeekOutput(0) as Tensor<float>;
+            var b = det.PeekOutput(1) as Tensor<float>;
+            if (a.shape[a.shape.rank - 1] != 12) { var t = a; a = b; b = t; }
+            using var boxesT = await a.ReadbackAndCloneAsync();
+            using var scoresT = await b.ReadbackAndCloneAsync();
+            var boxes = boxesT.DownloadToArray();
+            var scores = scoresT.DownloadToArray();
+
+            // Best person, preferring one whose box covers the middle of the screen (the one being aimed at).
+            int best = -1, bestMid = -1; float bs = 0f, bms = 0f;
+            for (int i = 0; i < Anchors; i++)
+            {
+                float sc = 1f / (1f + Mathf.Exp(-Mathf.Clamp(scores[i], -80f, 80f)));
+                if (sc < 0.55f) continue;
+                if (sc > bs) { bs = sc; best = i; }
+                // body circle: centred on the hips, reaching to above the head
+                float hx = anchors[i, 0] * DetSize + boxes[i * 12 + 4], hy = anchors[i, 1] * DetSize + boxes[i * 12 + 5];
+                float tx = anchors[i, 0] * DetSize + boxes[i * 12 + 6], ty = anchors[i, 1] * DetSize + boxes[i * 12 + 7];
+                float mx = (W * 0.5f - ox) / k, my = (H * 0.5f - oy) / k;
+                float rad = Mathf.Sqrt((tx - hx) * (tx - hx) + (ty - hy) * (ty - hy)) * 1.1f;
+                if ((mx - hx) * (mx - hx) + (my - hy) * (my - hy) < rad * rad && sc > bms) { bms = sc; bestMid = i; }
+            }
+            if (bestMid >= 0) best = bestMid;
+            if (best < 0) return false;
+            float ax0 = anchors[best, 0] * DetSize, ay0 = anchors[best, 1] * DetSize;
+            Vector2 F(float x, float y) => new Vector2(x * k + ox, y * k + oy);
+            trackC = F(ax0 + boxes[best * 12 + 4], ay0 + boxes[best * 12 + 5]);     // middle of the hips
+            trackTop = F(ax0 + boxes[best * 12 + 6], ay0 + boxes[best * 12 + 7]);   // above the head
+            haveTrack = true;
+            return true;
+        }
+
+        async Awaitable Landmarks()
+        {
+            Vector2 c = trackC, u = trackTop - trackC;
+            float r = 1.25f * u.magnitude;
+            if (r < 4f) { haveTrack = false; body = null; return; }
+            u /= u.magnitude;
+            Vector2 yd = -u, xd = new Vector2(yd.y, -yd.x);
+            float s = r / (LmSize * 0.5f), h = LmSize * 0.5f;
+            var ax = new Vector3(xd.x * s, yd.x * s, c.x - h * s * (xd.x + yd.x));
+            var ay = new Vector3(xd.y * s, yd.y * s, c.y - h * s * (xd.y + yd.y));
+            Sample(lmRT, lmIn, ax, ay);
+            lm.Schedule(lmIn);
+            if (lmOut < 0)
+            {
+                for (int i = 0; ; i++)
+                {
+                    Tensor o;
+                    try { o = lm.PeekOutput(i); } catch { break; }
+                    if (o == null) break;
+                    if (o.shape.length == 195) lmOut = i;
+                    else if (o.shape.length == 1) flagOut = i;
+                    Info += " out" + i + "=" + o.shape;
+                }
+                if (lmOut < 0) throw new Exception("no landmark output");
+            }
+            using var lmT = await (lm.PeekOutput(lmOut) as Tensor<float>).ReadbackAndCloneAsync();
+            float flag = 1f;
+            if (flagOut >= 0)
+            {
+                using var fT = await (lm.PeekOutput(flagOut) as Tensor<float>).ReadbackAndCloneAsync();
+                flag = fT.DownloadToArray()[0];
+                if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
+            }
+            var v = lmT.DownloadToArray();
+            if (flag < 0.5f) { haveTrack = false; body = null; return; }
+
+            float W = frame.width, H = frame.height;
+            var nb = new Body { score = flag, time = Time.time };
+            Vector2 P(int i) => new Vector2(ax.x * v[i * 5] + ax.y * v[i * 5 + 1] + ax.z, ay.x * v[i * 5] + ay.y * v[i * 5 + 1] + ay.z);
+            for (int i = 0; i < 33; i++)
+            {
+                var p = P(i);
+                nb.pt[i] = new Vector2(p.x / W, 1f - p.y / H);
+                nb.vis[i] = 1f / (1f + Mathf.Exp(-v[i * 5 + 3]));
+            }
+            // Points 33/34 (hips middle, above head) say where to look in the next picture.
+            trackC = P(33); trackTop = P(34);
+            body = nb;
+
+            // Smooth a little so the name tag does not shake; jump if the person moved a lot.
+            if (shown == null || Time.time - shown.time > 0.4f || (shown.pt[LHip] - nb.pt[LHip]).magnitude > 0.15f) shown = nb;
+            else
+            {
+                var sm = new Body { score = nb.score, time = nb.time };
+                for (int i = 0; i < 33; i++) { sm.pt[i] = Vector2.Lerp(shown.pt[i], nb.pt[i], 0.65f); sm.vis[i] = nb.vis[i]; }
+                shown = sm;
+            }
+        }
+
+        // ---------- questions about the person on screen ----------
+
+        static Vector2 Px(Vector2 vp) => new Vector2(vp.x * Screen.width, vp.y * Screen.height);
+
+        /// <summary>Shoulders-to-hips length in screen pixels (how big the person looks).</summary>
+        public static float TorsoPx(Body b)
+        {
+            Vector2 sh = (Px(b.pt[LShoulder]) + Px(b.pt[RShoulder])) * 0.5f, hp = (Px(b.pt[LHip]) + Px(b.pt[RHip])) * 0.5f;
+            return Mathf.Max(8f, (sh - hp).magnitude);
+        }
+
+        public static Vector2 HeadCentre(Body b) => (b.pt[Nose] * 2f + b.pt[LEar] + b.pt[REar]) * 0.25f;
+
+        /// <summary>Where on the body a screen position (viewport) lands, with a little forgiveness in pixels.</summary>
+        public static Zone HitTest(Body b, Vector2 vp, float slackPx = 0f)
+        {
+            if (b == null) return Zone.None;
+            Vector2 q = Px(vp);
+            float L = TorsoPx(b);
+            Vector2 P(int i) => Px(b.pt[i]);
+            Vector2 head = Px(HeadCentre(b));
+            float headR = Mathf.Max(0.3f * L, 0.75f * (P(LEar) - P(REar)).magnitude);
+            if ((q - head).magnitude < headR + slackPx) return Zone.Head;
+
+            Vector2 sh = (P(LShoulder) + P(RShoulder)) * 0.5f, hp = (P(LHip) + P(RHip)) * 0.5f;
+            float half = Mathf.Max((P(LShoulder) - P(RShoulder)).magnitude, (P(LHip) - P(RHip)).magnitude) * 0.5f + 0.1f * L;
+            if (SegDist(q, sh, hp) < half + slackPx) return Zone.Body;
+            if (SegDist(q, sh, head) < 0.16f * L + slackPx) return Zone.Body;   // neck
+            float arm = 0.12f * L + slackPx;
+            if (Limb(b, q, LShoulder, LElbow, arm) || Limb(b, q, LElbow, LWrist, arm) ||
+                Limb(b, q, RShoulder, RElbow, arm) || Limb(b, q, RElbow, RWrist, arm)) return Zone.Body;
+            float leg = 0.15f * L + slackPx;
+            if (Limb(b, q, LHip, LKnee, leg) || Limb(b, q, LKnee, LAnkle, leg) ||
+                Limb(b, q, RHip, RKnee, leg) || Limb(b, q, RKnee, RAnkle, leg)) return Zone.Legs;
+            return Zone.None;
+        }
+
+        static bool Limb(Body b, Vector2 q, int i, int j, float r)
+        {
+            if (b.vis[i] < 0.25f && b.vis[j] < 0.25f) return false;
+            return SegDist(q, Px(b.pt[i]), Px(b.pt[j])) < r;
+        }
+
+        static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = ab.sqrMagnitude < 1e-4f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return (p - (a + ab * t)).magnitude;
+        }
+
+        /// <summary>Rough distance to the person from how big their body looks (shoulders to hips is about 0.5 m).</summary>
+        public static float Distance(Body b, Camera cam)
+        {
+            float tanHalf = 1f / Mathf.Max(0.01f, cam.projectionMatrix[1, 1]);   // includes scope zoom
+            float frac = TorsoPx(b) / Screen.height;
+            return Mathf.Clamp(0.5f / Mathf.Max(0.001f, frac * 2f * tanHalf), 0.6f, 30f);
+        }
+
+        /// <summary>A world point on the person at a screen position.</summary>
+        public static Vector3 WorldAt(Body b, Camera cam, Vector2 vp)
+        {
+            return cam.ViewportPointToRay(new Vector3(vp.x, vp.y, 0f)).GetPoint(Distance(b, cam));
+        }
+    }
+}

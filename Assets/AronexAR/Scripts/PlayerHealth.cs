@@ -62,9 +62,14 @@ namespace Aronex
             UIManager.I.DamageFlash(Mathf.Clamp01(amount / 20f) + 0.35f);
             ARRig.I.Shake(0.025f, 0.25f);
             Sfx.Play("hurt", 0.8f, Random.Range(0.9f, 1.1f));
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-            Handheld.Vibrate();
-#endif
+            if (NetGame.Active)
+            {
+                // Show where the shot came from, and a harder buzz for a headshot.
+                var by = NetGame.I.HitByForMe(out bool head);
+                if (by != null && by.avatar != null) UIManager.I.DamageFrom(by.avatar.transform.position);
+                if (head) Haptics.Heavy(); else Haptics.Medium();
+            }
+            else Haptics.Medium();
         }
 
         void Update()

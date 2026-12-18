@@ -123,10 +123,16 @@ namespace Aronex
             hpFill.localScale = new Vector3(0.3f * f, 0.022f, 1f);
             hpFill.localPosition = new Vector3(-0.15f * (1f - f), 0.04f, 0f);
             bool alive = data.alive;
-            body.enabled = alive;
-            headCol.enabled = alive;
-            holo.gameObject.SetActive(alive);
-            ring.gameObject.SetActive(alive);
+            // With body tracking the real person is the target: the guessed hitbox, hologram and floating tag go,
+            // and the tag is drawn over the real person instead (UIPeople).
+            var pt = PeopleTracker.I;
+            bool tracking = pt != null && pt.Working && pt.Active;
+            bool tagged = tracking && UIManager.I.TrackedId == data.id;
+            body.enabled = alive && !tracking;
+            headCol.enabled = alive && !tracking;
+            holo.gameObject.SetActive(alive && !tracking);
+            ring.gameObject.SetActive(alive && !tracking);
+            tag.gameObject.SetActive(!tagged);
             nameText.color = alive ? color : new Color(0.6f, 0.6f, 0.6f, 0.7f);
         }
 

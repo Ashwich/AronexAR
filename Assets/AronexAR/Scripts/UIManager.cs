@@ -473,6 +473,7 @@ namespace Aronex
 
             BuildScope();
             BuildRadar();
+            BuildPeopleHud();
 
             crosshair = NewRect("Crosshair", hud.transform);
             Place(crosshair, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(120f, 120f));
@@ -973,6 +974,7 @@ namespace Aronex
                 hitTimer -= dt;
                 if (hitTimer <= 0f) hitMarker.SetActive(false);
             }
+            UpdatePeopleHud(dt);
 
             vignetteA = Mathf.MoveTowards(vignetteA, 0f, dt * 1.4f);
             float hpLow = PlayerHealth.I.Alive && PlayerHealth.I.HP / PlayerHealth.Max < 0.3f ? 0.25f + 0.1f * Mathf.Sin(Time.time * 6f) : 0f;

@@ -67,6 +67,8 @@ namespace Aronex
                 foreach (var c in Credits)
                     sb.Append("<b>").Append(c[0]).Append("</b>  by ").Append(c[1]).Append("  -  ").Append(c[3])
                       .Append("\n<size=17><color=#8FA3B5>sketchfab.com/3d-models/").Append(c[2]).Append("</color></size>\n");
+                sb.Append("\n<b>BlazePose</b> body tracking (multiplayer)  by Google MediaPipe, Unity Inference Engine version by Unity  -  Apache 2.0")
+                  .Append("\n<size=17><color=#8FA3B5>huggingface.co/unity/inference-engine-blaze-pose     apache.org/licenses/LICENSE-2.0</color></size>\n");
                 sb.Append("\n<size=19><color=#8FA3B5>CC BY 4.0: creativecommons.org/licenses/by/4.0     Sketchfab Standard: sketchfab.com/licenses</color></size>");
                 var t = Txt(creditsRoot.transform, sb.ToString(), 25, Color.white, TextAnchor.UpperLeft, FontStyle.Normal);
                 Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(1560f, 880f), new Vector2(0.5f, 1f));

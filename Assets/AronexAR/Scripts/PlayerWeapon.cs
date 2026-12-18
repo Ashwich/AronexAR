@@ -673,15 +673,22 @@ namespace Aronex
             // Tracers leave the muzzle at the hip; when aiming they start on the sight line so they fly straight out.
             Vector3 start = Vector3.Lerp(MuzzleWorld(), ct.position + aim * 0.45f - ct.up * 0.03f, Ease(ads) * 0.9f);
             bool anyHit = false, anyStrong = false;
-            // Multiplayer: is the crosshair on a real person in the camera picture? (the reference way to hit)
-            personHit = -1f;
-            if (NetGame.Active)
+            // Multiplayer: is the crosshair on the real person in the camera picture?
+            personHit = -1f; personShotTarget = null; personBody = null;
+            var tracker = PeopleTracker.I;
+            if (NetGame.Active && tracker != null && tracker.Working)
             {
-                float seen = ARRig.I.PersonAtCentre(w.pellets > 1 ? 0.06f : 0.035f);
-                if (seen >= 0f) personHit = seen;
+                // Body tracking (every phone): the shot lands where the body points say it does.
+                personBody = tracker.Seen;
+                if (personBody != null) personShotTarget = NetGame.I.TargetInView(ct.position, aim, 75f);
             }
-            personShotTarget = personHit > 0.15f ? NetGame.I.TargetInView(ct.position, aim) : null;
-            if (NetGame.Active && personHit < 0f)
+            else if (NetGame.Active)
+            {
+                float seen = ARRig.I.PersonAtCentre(w.pellets > 1 ? 0.06f : 0.035f);   // iPhone people mask
+                if (seen >= 0f) personHit = seen;
+                personShotTarget = personHit > 0.15f ? NetGame.I.TargetInView(ct.position, aim) : null;
+            }
+            if (NetGame.Active && personHit < 0f && personBody == null && (tracker == null || !tracker.Working))
             {
                 // This phone can't find people in the picture (Android): a forgiving check on where they stand.
                 var t = NetGame.I.TargetInView(ct.position, aim);
@@ -707,6 +714,7 @@ namespace Aronex
 
             // Feedback
             bool quiet = fit != null && fit.muzzleShift > 0f;
+            Haptics.Light();
             Sfx.Play(w.sound, (w.mode == FireMode.Auto ? 0.6f : 0.8f) * (quiet ? 0.4f : 1f), Random.Range(0.96f, 1.04f) * (quiet ? 1.15f : 1f));
             recoil = 1f;
             float k = w.kick * Mathf.Lerp(1f, 0.55f, ads);
@@ -763,6 +771,7 @@ namespace Aronex
 
         float personHit = -1f;                    // share of the crosshair circle that is a real person (-1 unknown)
         NetGame.Player personShotTarget;          // who that person most likely is
+        PeopleTracker.Body personBody;            // the body seen on screen when the shot was fired
 
         void ShootRay(Ray ray, WeaponDef w, Vector3 start, ref bool anyHit, ref bool anyStrong, bool tracer)
         {
@@ -779,16 +788,33 @@ namespace Aronex
             // A real person under the crosshair (seen by the camera) counts as a hit on that player.
             if (personShotTarget != null && (col == null || col.GetComponent<PlayerHitbox>() == null))
             {
-                float dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
-                if (col != null && hit.distance < dist - 0.6f) { }   // a wall in between still blocks it
-                else
+                var zone = PeopleTracker.Zone.Body;
+                Vector2 vp = new Vector2(0.5f, 0.5f);
+                float dist;
+                if (personBody != null)
                 {
-                    Vector3 at = ray.origin + ray.direction * dist;
-                    float dmg = w.damage * Random.Range(0.92f, 1.08f);
-                    if (NetGame.I.ShootPerson(personShotTarget, dmg))
+                    var v3 = cam.WorldToViewportPoint(ray.origin + ray.direction);
+                    vp = new Vector2(v3.x, v3.y);
+                    zone = PeopleTracker.HitTest(personBody, vp, Screen.height * 0.012f);
+                    dist = PeopleTracker.Distance(personBody, cam);
+                }
+                else dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
+                // A real wall or object in front of them stops the bullet (cover works).
+                bool blocked = col != null && !col.isTrigger && hit.distance < dist - Mathf.Max(0.5f, dist * 0.25f);
+                if (zone != PeopleTracker.Zone.None && !blocked)
+                {
+                    bool head = zone == PeopleTracker.Zone.Head;
+                    float mult = head ? 1.6f : zone == PeopleTracker.Zone.Legs ? 0.75f : 1f;
+                    Vector3 at = ray.GetPoint(dist);
+                    float dmg = w.damage * mult * Random.Range(0.92f, 1.08f);
+                    if (NetGame.I.ShootPerson(personShotTarget, dmg, head))
                     {
-                        VFX.DamageNumber(at, dmg, false);
+                        VFX.DamageNumber(at, dmg, head);
+                        VFX.Sparks(at, -ray.direction, Skin.beam);
+                        VFX.Burst(at, head ? Palette.Red : new Color(1f, 0.35f, 0.15f), head ? 22 : 12, 2.2f, 0.03f, 0.3f, stretch: true, radius: 0.03f);
+                        UIManager.I.PersonHit(head, vp);
                         anyHit = true;
+                        anyStrong |= head;
                         if (tracer) VFX.Tracer(start, at, Color.Lerp(Skin.beam, FlashColor, 0.5f));
                         return;
                     }

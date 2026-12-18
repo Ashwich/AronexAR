@@ -504,6 +504,78 @@ namespace Aronex
             log.AppendLine("[mp] phase after countdown: " + NetGame.I.CurPhase + ", start point set: " + NetGame.I.Calibrated);
             if (NetGame.I.CurPhase != NetGame.Phase.Match) { errors++; log.AppendLine("[mp] ERROR match did not start after the countdown"); }
             Shot("17_mp_hud");
+
+            Step("body tracking (BlazePose) on a test photo");
+            {
+                PeopleTracker.Create();
+                yield return Wait(0.5f);
+                log.AppendLine("[pose] tracker: " + PeopleTracker.I.Info + "  working " + PeopleTracker.I.Working);
+                var photo = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                photo.LoadImage(File.ReadAllBytes(Path.Combine(Application.dataPath, "../Tools/test/pose.jpg")));
+                // a pretend opponent standing in front of the camera, so the tag and hits have someone to belong to
+                var cam = ARRig.I.Cam.transform;
+                var fake = new NetGame.Player { id = 77, name = "Rahul", hp = 100f, alive = true, team = 1, lastSeen = Time.time };
+                NetGame.I.Players[77] = fake;
+                fake.avatar = RemotePlayer.Create(fake);
+                fake.avatar.SetPose(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f, 180f, 0f);
+                PeopleTracker.I.TestImage = photo;
+                float until2 = Time.realtimeSinceStartup + 25f;
+                while (PeopleTracker.I.Seen == null && Time.realtimeSinceStartup < until2 && PeopleTracker.I.Working)
+                { fake.lastSeen = Time.time; yield return Wait(0.2f); }
+                yield return Wait(0.5f);
+                fake.lastSeen = Time.time;
+                var b = PeopleTracker.I.Seen;
+                log.AppendLine("[pose] after run: " + PeopleTracker.I.Info + "  last run " + PeopleTracker.I.LastMs.ToString("0") + " ms");
+                if (b == null) { errors++; log.AppendLine("[pose] ERROR no person found in the test photo"); }
+                else
+                {
+                    string P(int i) => i + ":" + b.pt[i].x.ToString("0.00") + "," + b.pt[i].y.ToString("0.00") + "(" + b.vis[i].ToString("0.0") + ")";
+                    log.AppendLine("[pose] score " + b.score.ToString("0.00") + "  nose " + P(0) + "  shoulders " + P(11) + " " + P(12) +
+                                   "  hips " + P(23) + " " + P(24) + "  knees " + P(25) + " " + P(26) + "  ankles " + P(27) + " " + P(28));
+                    var zHead = PeopleTracker.HitTest(b, b.pt[0]);
+                    var zBody = PeopleTracker.HitTest(b, (b.pt[11] + b.pt[12] + b.pt[23] + b.pt[24]) * 0.25f);
+                    var zLegs = PeopleTracker.HitTest(b, Vector2.Lerp(b.pt[25], b.pt[27], 0.3f));
+                    var zNone = PeopleTracker.HitTest(b, new Vector2(0.02f, 0.98f));
+                    log.AppendLine("[pose] zones: nose " + zHead + ", chest " + zBody + ", shin " + zLegs + ", corner " + zNone +
+                                   ", screen middle " + PeopleTracker.HitTest(b, new Vector2(0.5f, 0.5f)) + "; distance " + PeopleTracker.Distance(b, ARRig.I.Cam).ToString("0.0") + " m");
+                    if (zHead != PeopleTracker.Zone.Head || zBody != PeopleTracker.Zone.Body || zLegs != PeopleTracker.Zone.Legs || zNone != PeopleTracker.Zone.None)
+                    { errors++; log.AppendLine("[pose] ERROR hit zones wrong"); }
+                    // picture of what it found
+                    var dbg = new Texture2D(photo.width, photo.height, TextureFormat.RGB24, false);
+                    dbg.SetPixels(photo.GetPixels());
+                    for (int i = 0; i < 33; i++)
+                    {
+                        int cx = Mathf.RoundToInt(b.pt[i].x * photo.width), cy = Mathf.RoundToInt(b.pt[i].y * photo.height);
+                        var col = b.vis[i] > 0.5f ? Color.green : Color.red;
+                        for (int dy = -5; dy <= 5; dy++) for (int dx = -5; dx <= 5; dx++)
+                            if (dx * dx + dy * dy <= 25) dbg.SetPixel(cx + dx, cy + dy, col);
+                    }
+                    dbg.Apply();
+                    File.WriteAllBytes(Path.Combine(outDir, "23_pose_points.jpg"), dbg.EncodeToJPG(85));
+                    log.AppendLine("[shot] 23_pose_points");
+
+                    // A real shot through the game at a spot on the body -> damage reaches the host's game
+                    UIManager.I.PersonHit(false, new Vector2(0.5f, 0.5f));
+                    UIManager.I.DamageFrom(cam.position + cam.right * 3f);
+                    UIManager.I.ShowShield(2f);
+                    yield return Wait(0.08f);
+                    Shot("23b_person_tag_hitflash");
+                    log.AppendLine("[pose] tag on player id " + UIManager.I.TrackedId);
+                    if (UIManager.I.TrackedId != 77) { errors++; log.AppendLine("[pose] ERROR the person on screen was not matched to the player"); }
+                    if (PeopleTracker.HitTest(b, new Vector2(0.5f, 0.5f)) != PeopleTracker.Zone.None)
+                    {
+                        float hp0 = fake.hp;
+                        pw.PressFire(); yield return Wait(0.05f); pw.ReleaseFire(); yield return Wait(0.4f);
+                        log.AppendLine("[pose] shot at the middle of the screen: opponent hp " + hp0.ToString("0") + " -> " + fake.hp.ToString("0"));
+                        if (fake.hp >= hp0) { errors++; log.AppendLine("[pose] ERROR shooting the person did no damage"); }
+                        Shot("23c_after_person_shot");
+                    }
+                    else log.AppendLine("[pose] (the screen middle is not on the person in this photo; shot test skipped)");
+                }
+                PeopleTracker.I.TestImage = null;
+                NetGame.I.Players.Remove(77);
+                if (fake.avatar != null) Destroy(fake.avatar.gameObject);
+            }
             NetGame.I.Leave();
             GameManager.I.GoToMenu();
             yield return Wait(1f);

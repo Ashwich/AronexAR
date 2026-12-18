@@ -14,7 +14,7 @@ namespace Aronex
     public class NetGame : MonoBehaviour
     {
         public static NetGame I { get; private set; }
-        public const int Proto = 5;
+        public const int Proto = 6;
         public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
         public const float MatchSeconds = 300f, RespawnDelay = 5f, SpawnShield = 2f;
 
@@ -30,6 +30,8 @@ namespace Aronex
             public IPEndPoint ep;
             public float lastSeen, respawnAt, shieldUntil;
             public RemotePlayer avatar;
+            public byte hitBy = 255;    // who hit this player last (for the "shot from there" arrow)
+            public bool hitHead;
         }
 
         public class Room
@@ -297,18 +299,23 @@ namespace Aronex
             {
                 case Phase.Lobby:
                     ARRig.I.SetPeopleDetection(false);
+                    if (PeopleTracker.I != null) PeopleTracker.I.Active = false;
                     Calibrated = false;
                     GameManager.I.MultiplayerLobby();
                     break;
                 case Phase.Setup:
                 case Phase.Countdown:
                     ARRig.I.SetPeopleDetection(true);   // it takes a moment to start
+                    PeopleTracker.Create();
+                    PeopleTracker.I.Active = true;
                     CountdownEnd = Time.time + t;
                     Calibrated = false;
                     GameManager.I.MultiplayerCountdown();
                     break;
                 case Phase.Match:
                     ARRig.I.SetPeopleDetection(true);
+                    PeopleTracker.Create();
+                    PeopleTracker.I.Active = true;
                     if (!IsHost) { matchEndAt = Time.time + t; TimeLeft = t; }
                     Feed.Clear();
                     foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; }
@@ -317,6 +324,7 @@ namespace Aronex
                     GameManager.I.MultiplayerBegin();
                     break;
                 case Phase.Results:
+                    if (PeopleTracker.I != null) PeopleTracker.I.Active = false;
                     GameManager.I.MultiplayerEnd();
                     break;
             }
@@ -383,9 +391,9 @@ namespace Aronex
         /// The other player the shooter is most likely looking at: the alive opponent closest to the aim line
         /// (positions are only roughly shared, so the nearest by angle wins). Null if there is none.
         /// </summary>
-        public Player TargetInView(Vector3 eye, Vector3 aim)
+        public Player TargetInView(Vector3 eye, Vector3 aim, float maxAngle = 180f)
         {
-            Player best = null; float bestAng = 999f;
+            Player best = null; float bestAng = maxAngle;
             foreach (var p in Players.Values)
             {
                 if (p.id == MyId || !p.alive || SameTeam(p)) continue;
@@ -396,11 +404,18 @@ namespace Aronex
         }
 
         /// <summary>A shot that the camera saw land on a real person. False if it can't count (dead, shielded...).</summary>
-        public bool ShootPerson(Player target, float dmg)
+        public bool ShootPerson(Player target, float dmg, bool head = false)
         {
             if (target == null || !target.alive || CurPhase != Phase.Match) return false;
-            ReportHit(target.id, dmg, false);
+            ReportHit(target.id, dmg, head);
             return true;
+        }
+
+        /// <summary>The player who last hit this phone's player, or null.</summary>
+        public Player HitByForMe(out bool head)
+        {
+            var me = Me; head = me != null && me.hitHead;
+            return me != null && me.hitBy != 255 && me.hitBy != MyId && Players.TryGetValue(me.hitBy, out var p) ? p : null;
         }
 
         // ================= host authority =================
@@ -411,6 +426,7 @@ namespace Aronex
             Players.TryGetValue(shooter, out var s);
             if (s != null && shooter != target && Teams && s.team == t.team) return;
             t.hp -= Mathf.Clamp(dmg, 0f, 200f);
+            t.hitBy = shooter; t.hitHead = head;
             if (t.hp <= 0f)
             {
                 t.hp = 0f;
@@ -510,6 +526,7 @@ namespace Aronex
             {
                 p.W.Write(pl.id); p.W.Write(pl.name); p.W.Write(pl.team); p.W.Write((short)pl.kills); p.W.Write((short)pl.deaths);
                 p.W.Write((byte)Mathf.CeilToInt(pl.hp)); p.W.Write(pl.alive); p.W.Write(pl.ready); p.W.Write(pl.gun);
+                p.W.Write(pl.hitBy); p.W.Write(pl.hitHead);
             }
             Broadcast(p.Bytes, false);
             SyncLocalHealth();
@@ -772,6 +789,7 @@ namespace Aronex
                 if (!Players.TryGetValue(id, out var p)) { p = new Player { id = id }; Players[id] = p; }
                 p.name = r.ReadString(); p.team = r.ReadByte(); p.kills = r.ReadInt16(); p.deaths = r.ReadInt16();
                 p.hp = r.ReadByte(); p.alive = r.ReadBoolean(); p.ready = r.ReadBoolean(); p.gun = r.ReadString();
+                p.hitBy = r.ReadByte(); p.hitHead = r.ReadBoolean();
                 p.lastSeen = Time.time;
             }
             var gone = new List<byte>();
@@ -819,7 +837,7 @@ namespace Aronex
             Color c = Players.TryGetValue(sender, out var p) && Teams ? TeamColor(p.team) : PlayerWeapon.FlashColor;
             VFX.Tracer(wa, wb, c);
             VFX.Flash(wa, c, 0.15f, 0.08f);
-            Sfx.PlayAt(Weapons.Get(gun).sound, wa, 0.8f);
+            Sfx.PlayAt(Weapons.Get(gun).sound, wa, 1f);
         }
 
         void ReadGrenade(byte sender, BinaryReader r)
@@ -836,6 +854,7 @@ namespace Aronex
             if (v != null) { v.alive = false; v.hp = 0f; }
             AddFeed(killer == victim ? vn + " blew themselves up" : kn + (head ? "  [HEADSHOT]  " : "  >  ") + vn);
             if (v != null && v.avatar != null) v.avatar.Die();
+            if (victim != MyId && UIManager.I.TrackedId == victim) UIManager.I.PersonDissolve();
             if (killer == MyId && victim != MyId)
             {
                 Sfx.Play("crit", 0.6f);
@@ -845,6 +864,7 @@ namespace Aronex
             if (victim == MyId)
             {
                 PlayerHealth.I.SetFromNetwork(0f, false);
+                Haptics.Heavy();
                 UIManager.I.ShowDeath(killer == victim ? "You blew yourself up" : "Eliminated by " + kn, RespawnDelay);
             }
         }
@@ -861,6 +881,7 @@ namespace Aronex
                 PlayerWeapon.I.Refill();
                 PlayerWeapon.I.Grenades = 2;
                 UIManager.I.HideDeath();
+                UIManager.I.ShowShield(SpawnShield);
                 Sfx.Play("levelup", 0.4f);
             }
         }

@@ -1,0 +1,4 @@
+pose_detection.onnx, pose_landmarks_lite.onnx (pose_landmarks_detector_lite.onnx) and pose_anchors.csv:
+BlazePose by Google (MediaPipe), converted for Unity Inference Engine by Unity Technologies.
+Source: https://huggingface.co/unity/inference-engine-blaze-pose
+License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
