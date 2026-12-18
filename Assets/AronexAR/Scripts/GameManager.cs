@@ -340,22 +340,38 @@ namespace Aronex
         {
             StopAllCoroutines();
             ClearWorld();
+            ARRig.I.CancelScan();
             Mode = GameMode.Multiplayer;
             State = GameState.Menu;
             UIManager.I.ShowLobby();
         }
 
-        /// <summary>Host pressed START: scan the floor (once) then set the shared start point.</summary>
-        public void MultiplayerSetup()
+        /// <summary>Host pressed START: the countdown screen, while the floor is found in the background.</summary>
+        public void MultiplayerCountdown()
         {
             NetGame.I.StopBrowsing();
             Mode = GameMode.Multiplayer;
             Wave = 0; Score = 0; Kills = 0; Combo = 0; RunXP = 0; RunCoins = 0;
             PlayerWeapon.I.SetLoadout(Economy.Equipped);
             State = GameState.Scanning;
-            UIManager.I.ShowScanning();
-            ARRig.I.BeginFloorScan(OnFloorFound);
+            UIManager.I.ShowCalibrate();
+            mpFloor = false;
+            ARRig.I.FloorChanged -= OnFloorMoved;
+            ARRig.I.FloorChanged += OnFloorMoved;
+            ARRig.I.BeginFloorScan(y => { FloorY = y; mpFloor = true; });
         }
+
+        bool mpFloor;
+
+        /// <summary>The match is starting: if the floor was not found yet, use the best guess (it is corrected later).</summary>
+        public void MultiplayerFloorNow()
+        {
+            if (mpFloor) return;
+            ARRig.I.UseEstimatedFloor();   // finds the floor through the scan callback above
+            mpFloor = true;
+        }
+
+        public void MultiplayerSetup() => MultiplayerCountdown();
 
         public void MultiplayerBegin()
         {

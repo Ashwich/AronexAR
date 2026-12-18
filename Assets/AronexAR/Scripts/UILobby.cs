@@ -215,39 +215,41 @@ namespace Aronex
 #endif
         }
 
-        // ---------------- shared start point ----------------
+        // ---------------- match countdown ----------------
+
+        Text countNum;
 
         void BuildCalibrate()
         {
-            calib = MakeScreen("Calibrate");
+            calib = MakeScreen("Countdown");
             var card = Img(calib.transform, "Card", Palette.Panel);
-            Place(card.rectTransform, new Vector2(0.5f, 1f), new Vector2(-240f, -30f), new Vector2(1300f, 470f), new Vector2(0.5f, 1f));
-            var t = Txt(card.transform, "SET THE SHARED START POINT", 50, Palette.Cyan);
+            Place(card.rectTransform, new Vector2(0.5f, 1f), new Vector2(-240f, -30f), new Vector2(1300f, 560f), new Vector2(0.5f, 1f));
+            var t = Txt(card.transform, "MATCH STARTING", 50, Palette.Cyan);
             Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1260f, 70f));
             Glow(t, Palette.Magenta, 3f);
+            countNum = Txt(card.transform, "10", 170, Color.white);
+            countNum.fontStyle = FontStyle.BoldAndItalic;
+            Place(countNum.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -200f), new Vector2(600f, 200f));
+            Glow(countNum, Palette.Cyan, 4f);
             var steps = Txt(card.transform,
-                "So every phone agrees where everyone is standing:\n" +
-                "1.  Pick ONE spot on a wall that everyone can reach (a door frame or a corner).\n" +
-                "2.  One at a time, press the BACK of your phone flat against that exact spot, at chest height.\n" +
-                "3.  While it's touching, tap  SET START POINT.  Then walk to your position.",
-                28, Color.white, TextAnchor.UpperLeft, FontStyle.Normal);
+                "Everyone: stand next to the host and face the SAME direction.\n" +
+                "Hold your phone up and keep still until the count reaches 0.",
+                28, Color.white, TextAnchor.UpperCenter, FontStyle.Normal);
             steps.lineSpacing = 1.2f;
-            Place(steps.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(1200f, 280f), new Vector2(0.5f, 1f));
-            calibStatus = Txt(card.transform, "", 28, Palette.Gold);
+            Place(steps.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -330f), new Vector2(1200f, 110f), new Vector2(0.5f, 1f));
+            calibStatus = Txt(card.transform, "", 26, Palette.Gold);
             Place(calibStatus.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1200f, 50f));
 
             var side = Img(calib.transform, "Players", Palette.Panel);
-            Place(side.rectTransform, new Vector2(1f, 1f), new Vector2(-24f, -30f), new Vector2(480f, 470f), new Vector2(1f, 1f));
+            Place(side.rectTransform, new Vector2(1f, 1f), new Vector2(-24f, -30f), new Vector2(480f, 560f), new Vector2(1f, 1f));
             calibPlayers = Txt(side.transform, "", 30, Color.white, TextAnchor.UpperLeft);
             calibPlayers.lineSpacing = 1.2f;
             Stretch(calibPlayers.rectTransform);
             calibPlayers.rectTransform.offsetMin = new Vector2(30f, 20f);
             calibPlayers.rectTransform.offsetMax = new Vector2(-20f, -30f);
 
-            setPointBtn = SmallBtn(calib.transform, "SET START POINT", Palette.Lime, new Vector2(0.5f, 0f), new Vector2(-260f, 150f), new Vector2(620f, 150f),
-                () => NetGame.I.SetStartPoint());
-            beginBtn = SmallBtn(calib.transform, "BEGIN MATCH", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(330f, 150f), new Vector2(480f, 150f),
-                () => NetGame.I.HostBeginMatch());
+            beginBtn = SmallBtn(calib.transform, "CANCEL", Palette.Red, new Vector2(0.5f, 0f), new Vector2(-240f, 150f), new Vector2(520f, 130f),
+                () => NetGame.I.HostCancelCountdown());
             SmallBtn(calib.transform, "LEAVE", new Color(0.7f, 0.7f, 0.75f), new Vector2(0f, 0f), new Vector2(150f, 60f), new Vector2(240f, 80f), () =>
             {
                 NetGame.I.Leave();
@@ -258,23 +260,32 @@ namespace Aronex
         public void ShowCalibrate()
         {
             ShowOnly(calib);
-            if (NetGame.I.Calibrated) NetGame.I.SetStartPoint();
+            UpdateCalibrate();
         }
 
         void UpdateCalibrate()
         {
             var ng = NetGame.I;
-            SetLabel(setPointBtn, ng.Calibrated ? "SET AGAIN" : "SET START POINT");
-            calibStatus.text = ng.Calibrated ? "Start point set. Walk to your spot and wait for the host." : "Not set yet.";
-            var sb = new StringBuilder("<color=#AAAAAA>PLAYERS</color>\n");
-            foreach (var p in ng.Players.Values)
-                sb.Append(p.ready ? "<color=#8CFF33>READY</color>   " : "<color=#888888>....</color>   ").Append(p.name).Append('\n');
-            calibPlayers.text = sb.ToString();
-            beginBtn.gameObject.SetActive(ng.IsHost);
-            if (ng.IsHost)
+            float left = ng.CountdownLeft;
+            int n = Mathf.CeilToInt(left);
+            string num = n.ToString();
+            if (countNum.text != num)
             {
-                beginBtn.interactable = ng.Calibrated;
-                SetLabel(beginBtn, ng.AllReady ? "BEGIN MATCH" : "START ANYWAY");
+                countNum.text = num;
+                if (n > 0 && left > 0.05f) Sfx.Play("beep", 0.5f, n <= 3 ? 1.6f : 1.2f);
+            }
+            countNum.color = n <= 3 ? Palette.Red : Color.white;
+            bool scanning = !ARRig.I.HasFloor && !ARRig.I.Desktop;
+            calibStatus.text = scanning ? "Point your phone at the floor for a moment..." : ng.IsHost ? (ng.CanCancel ? "You can still cancel" : "Starting - can't cancel now") : "Waiting for the host...";
+            var sb = new StringBuilder("<color=#AAAAAA>PLAYERS</color>\n");
+            foreach (var p in ng.Players.Values) sb.Append(p.name).Append(p.id == ng.MyId ? "  <color=#888888>(you)</color>" : "").Append('\n');
+            calibPlayers.text = sb.ToString();
+            bool showCancel = ng.IsHost;
+            if (beginBtn.gameObject.activeSelf != showCancel) beginBtn.gameObject.SetActive(showCancel);
+            if (showCancel)
+            {
+                beginBtn.interactable = ng.CanCancel;
+                SetLabel(beginBtn, ng.CanCancel ? "CANCEL" : "STARTING...");
             }
         }
 

@@ -8,13 +8,14 @@ namespace Aronex
     /// <summary>
     /// Multiplayer AR laser tag over local Wi-Fi or a phone hotspot (no internet, no accounts).
     /// One phone hosts; the others find it automatically or join by IP. The host keeps the score and health.
-    /// Shared space: every player presses the back of their phone against the same spot on a wall and taps
-    /// SET START POINT, so all phones agree where everyone is standing.
+    /// Shared space: the host taps START and a 10 s countdown runs on every phone. Everyone stands next to the
+    /// host facing the same way; when it ends each phone takes where it is as the shared start point.
     /// </summary>
     public class NetGame : MonoBehaviour
     {
         public static NetGame I { get; private set; }
-        public const int Proto = 4;
+        public const int Proto = 5;
+        public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
         public const float MatchSeconds = 300f, RespawnDelay = 5f, SpawnShield = 2f;
 
         public enum Phase : byte { Lobby, Setup, Countdown, Match, Results }
@@ -65,7 +66,7 @@ namespace Aronex
         int sweepIdx;
         IPEndPoint hostEp;
         ushort seq = 1;
-        float lastLobby, lastPose, lastBeacon, lastFromHost, matchEndAt;
+        float lastLobby, lastPose, lastBeacon, lastFromHost, matchEndAt, lastAlive;
         readonly HashSet<int> seen = new HashSet<int>();
         readonly Queue<int> seenOrder = new Queue<int>();
         struct Resend { public byte[] data; public IPEndPoint ep; public float at; public int left; }
@@ -91,7 +92,6 @@ namespace Aronex
             originYaw = Quaternion.LookRotation(f.normalized).eulerAngles.y;
             Calibrated = true;
             VFX.FloorPulse(new Vector3(originPos.x, GameManager.I.FloorY, originPos.z));
-            Sfx.Play("levelup", 0.5f);
             SendReady();
         }
 
@@ -236,14 +236,26 @@ namespace Aronex
             foreach (var p in Players.Values) p.team = (byte)(Teams ? i++ % 2 : 0);
         }
 
-        /// <summary>Lobby -> everyone scans the floor and sets the shared start point.</summary>
+        /// <summary>Lobby -> a 10 second countdown on every phone, then the match.</summary>
         public void HostStartSetup()
         {
-            if (!IsHost) return;
+            if (!IsHost || CurPhase == Phase.Countdown || CurPhase == Phase.Match) return;
             AssignTeams();
             foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; p.ready = false; }
-            Players[0].ready = Calibrated;
-            SetPhase(Phase.Setup);
+            CountdownEnd = Time.time + CountdownSeconds;
+            SetPhase(Phase.Countdown);
+        }
+
+        /// <summary>Seconds left before the match starts (0 when no countdown is running).</summary>
+        public float CountdownLeft => CurPhase == Phase.Countdown ? Mathf.Max(0f, CountdownEnd - Time.time) : 0f;
+
+        /// <summary>The host can stop the countdown until its last 3 seconds.</summary>
+        public bool CanCancel => IsHost && CurPhase == Phase.Countdown && CountdownLeft > CancelLock;
+
+        public void HostCancelCountdown()
+        {
+            if (!CanCancel) return;
+            SetPhase(Phase.Lobby);
         }
 
         /// <summary>Results -> back to the lobby so players can change settings, join or leave.</summary>
@@ -254,13 +266,8 @@ namespace Aronex
             SetPhase(Phase.Lobby);
         }
 
-        /// <summary>Everyone is calibrated: 3-2-1 then fight.</summary>
-        public void HostBeginMatch()
-        {
-            if (!IsHost) return;
-            CountdownEnd = Time.time + 3.5f;
-            SetPhase(Phase.Countdown);
-        }
+        /// <summary>Starts the countdown (kept for callers of the old two-step start).</summary>
+        public void HostBeginMatch() => HostStartSetup();
 
         public bool AllReady
         {
@@ -289,20 +296,21 @@ namespace Aronex
             switch (ph)
             {
                 case Phase.Lobby:
+                    Calibrated = false;
                     GameManager.I.MultiplayerLobby();
                     break;
                 case Phase.Setup:
-                    GameManager.I.MultiplayerSetup();
-                    break;
                 case Phase.Countdown:
                     CountdownEnd = Time.time + t;
-                    if (!Calibrated) SetStartPoint();
-                    UIManager.I.Banner("GET READY", "Match starts in 3");
+                    Calibrated = false;
+                    GameManager.I.MultiplayerCountdown();
                     break;
                 case Phase.Match:
                     if (!IsHost) { matchEndAt = Time.time + t; TimeLeft = t; }
                     Feed.Clear();
                     foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; }
+                    GameManager.I.MultiplayerFloorNow();
+                    SetStartPoint();   // where this phone is right now = the shared start point
                     GameManager.I.MultiplayerBegin();
                     break;
                 case Phase.Results:
@@ -422,7 +430,7 @@ namespace Aronex
             }
             // Drop players we haven't heard from.
             var gone = new List<byte>();
-            foreach (var p in Players.Values) if (p.id != 0 && Time.time - p.lastSeen > 8f) gone.Add(p.id);
+            foreach (var p in Players.Values) if (p.id != 0 && Time.time - p.lastSeen > DropAfter) gone.Add(p.id);
             foreach (var id in gone) RemovePlayer(id, " lost connection");
             if (Time.time - lastLobby > (CurPhase == Phase.Match ? 0.5f : 1f)) SendLobby();
             if (Time.time - lastBeacon > 1f && CurPhase == Phase.Lobby) SendBeacon();
@@ -551,7 +559,15 @@ namespace Aronex
             else
             {
                 if (CurPhase == Phase.Match) TimeLeft = Mathf.Max(0f, matchEndAt - Time.time);
-                if (MyId != 255 && Time.time - lastFromHost > 8f)
+                // "Still here" once a second, in every phase: the host drops players it stops hearing from.
+                if (MyId != 255 && hostEp != null && Time.unscaledTime - lastAlive > 1f)
+                {
+                    lastAlive = Time.unscaledTime;
+                    var hb = new Pkt(Msg.Ready, MyId, 0);
+                    hb.W.Write(Calibrated);
+                    game?.Send(hostEp, hb.Bytes);
+                }
+                if (MyId != 255 && Time.time - lastFromHost > DropAfter)
                 {
                     Leave();
                     Status = "Lost connection to the host.";
@@ -662,7 +678,7 @@ namespace Aronex
                 {
                     var ph = (Phase)r.ReadByte();
                     float t = r.ReadSingle();
-                    if (ph != CurPhase || ph == Phase.Setup) OnPhase(ph, t);
+                    if (ph != CurPhase) OnPhase(ph, t);
                     break;
                 }
                 case Msg.Kill:
@@ -738,7 +754,15 @@ namespace Aronex
                 if (Players[id].avatar != null) Destroy(Players[id].avatar.gameObject);
                 Players.Remove(id);
             }
+            if (MyId != 255 && !keep.Contains(MyId))
+            {
+                Leave();
+                Status = "The host lost contact with this phone. Join again.";
+                GameManager.I.MultiplayerDisconnected();
+                return;
+            }
             if (ph != CurPhase && (ph == Phase.Lobby || ph == Phase.Results)) OnPhase(ph, 0f);
+            else if (ph == Phase.Match && CurPhase != Phase.Match) OnPhase(ph, tl);   // missed the start message
             SyncLocalHealth();
         }
 

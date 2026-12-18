@@ -472,10 +472,21 @@ namespace Aronex
             Shot("15_lobby_host");
             NetGame.I.HostStartSetup();
             yield return Wait(2f);
-            Shot("16_setup");
-            NetGame.I.SetStartPoint();
-            NetGame.I.HostBeginMatch();
-            yield return Wait(5f);
+            Shot("16_countdown_can_cancel");
+            if (!NetGame.I.CanCancel) { errors++; log.AppendLine("[mp] ERROR host cannot cancel at 8 s"); }
+            NetGame.I.HostCancelCountdown();
+            yield return Wait(1f);
+            if (NetGame.I.CurPhase != NetGame.Phase.Lobby) { errors++; log.AppendLine("[mp] ERROR cancel did not return to the lobby"); }
+            Shot("16b_cancelled_lobby");
+            NetGame.I.HostStartSetup();
+            yield return Wait(8f);
+            Shot("16c_countdown_locked");
+            log.AppendLine("[mp] at " + NetGame.I.CountdownLeft.ToString("0.0") + " s left: can cancel = " + NetGame.I.CanCancel);
+            if (NetGame.I.CanCancel) { errors++; log.AppendLine("[mp] ERROR host can still cancel in the last 3 s"); }
+            NetGame.I.HostCancelCountdown();
+            yield return Wait(4f);
+            log.AppendLine("[mp] phase after countdown: " + NetGame.I.CurPhase + ", start point set: " + NetGame.I.Calibrated);
+            if (NetGame.I.CurPhase != NetGame.Phase.Match) { errors++; log.AppendLine("[mp] ERROR match did not start after the countdown"); }
             Shot("17_mp_hud");
             NetGame.I.Leave();
             GameManager.I.GoToMenu();
