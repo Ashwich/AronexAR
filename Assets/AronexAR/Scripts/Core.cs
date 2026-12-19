@@ -28,7 +28,7 @@ namespace Aronex
         public static readonly Color Gold = new Color(1f, 0.8f, 0.2f);
         public static readonly Color Red = new Color(1f, 0.22f, 0.2f);
         public static readonly Color Orange = new Color(1f, 0.55f, 0.15f);
-        public static readonly Color Panel = new Color(0.04f, 0.06f, 0.11f, 0.82f);
+        public static readonly Color Panel = new Color(0.075f, 0.125f, 0.165f, 0.9f);   // design ink #13202A
     }
 
     /// <summary>Material factory. Base materials live in Resources/AronexMaterials (created by Aronex > Setup Project)

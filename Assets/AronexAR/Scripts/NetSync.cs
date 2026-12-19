@@ -218,7 +218,7 @@ namespace Aronex
             if (Time.time - s.dmgWindowStart > 1f) { s.dmgWindowStart = Time.time; s.dmgWindow = 0f; }
             // (one second of the faster gun, all headshots, +20%, plus one extra shot for timing)
             var g = Weapons.Get(s.gun); var side = Weapons.Get(Weapons.Sidearm);
-            float maxDps = Mathf.Max(g.Dps, side.Dps) * 1.6f * 1.2f + Mathf.Max(g.damage * g.pellets, side.damage * side.pellets) * 1.6f;
+            float maxDps = (Mathf.Max(Weapons.MpDps(g), Weapons.MpDps(side)) * 1.5f + Mathf.Max(Weapons.MpDamage(g) * g.pellets, Weapons.MpDamage(side) * side.pellets)) * Weapons.HeadMult;
             if (s.dmgWindow + dmg > maxDps) return false;
             // Aim: the target must be roughly in front of the shooter (generous: positions are shared roughly).
             if (s.synced && t.synced && Time.time - s.poseAt < 1f && Time.time - t.poseAt < 1f)
@@ -250,7 +250,7 @@ namespace Aronex
         readonly List<Vector3> visited = new List<Vector3>();   // host: spots players have stood (walkable)
         int nextPickupId = 1;
         float nextPickupCheck;
-        public const float HealAmount = 50f;
+        public const float HealAmount = MaxHp * 0.5f;
 
         void RecordVisited(Vector3 arena)
         {
@@ -342,8 +342,8 @@ namespace Aronex
             if (taker == null || !taker.alive || !Pickups.TryGetValue(id, out var pk)) return;
             if (pk.kind == PickupKind.Health)
             {
-                if (taker.hp >= 99.5f) return;   // full health: leave it for someone else
-                taker.hp = Mathf.Min(100f, taker.hp + HealAmount);
+                if (taker.hp >= MaxHp - 0.5f) return;   // full health: leave it for someone else
+                taker.hp = Mathf.Min(MaxHp, taker.hp + HealAmount);
             }
             Pickups.Remove(id);
             var p = new Pkt(Msg.PickupGone, MyId, NextSeq());

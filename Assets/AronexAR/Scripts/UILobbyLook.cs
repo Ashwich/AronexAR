@@ -105,6 +105,9 @@ namespace Aronex
             modeBtn = DBtn(hostControls.transform, "Mode: free for all", cx, 0, 254, 72, DCard, DInk, 28, () => NetGame.I.HostSetTeams(!NetGame.I.Teams));
             killsBtn = DBtn(hostControls.transform, "Kills to win: 15", cx + 266, 0, 254, 72, DCard, DInk, 28, () => NetGame.I.HostCycleKillLimit());
             balanceBtn = DBtn(hostControls.transform, "Balance teams", cx + 266, 84, 254, 72, DCard, DInk, 28, () => NetGame.I.HostBalance());
+            // kill target: tap the button for 10/20/30/40/50/75/100, or step it by 5
+            DBtn(hostControls.transform, "Kills  -5", cx, 168, 254, 72, DCard, DInk, 28, () => NetGame.I.HostStepKillLimit(-5));
+            DBtn(hostControls.transform, "Kills  +5", cx + 266, 168, 254, 72, DCard, DInk, 28, () => NetGame.I.HostStepKillLimit(5));
             startBtn = DBtn(hostControls.transform, "Start match", cx, 297, cw, 72, DGold, DInk, 36, () => NetGame.I.HostStartSetup());
             teamBtn = DBtn(sess, "Switch team", cx, 84, 254, 72, DCyan, DInk, 28, () => NetGame.I.SwitchTeam());
             waitText = DText(sess, "Waiting for the host to start...", cx, 297, cw, 72, 28, DInk, DF.Cond, TextAnchor.MiddleCenter);

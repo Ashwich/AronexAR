@@ -8,7 +8,7 @@ namespace Aronex
     /// <summary>
     /// Animated AR zombie (RigModel file): climbs out of a floor portal, walks or runs at the player, swings,
     /// flinches when shot, falls down when killed and sinks away. Three bodies: z1 (walkers and runners),
-    /// z2 (walkers and the tougher brutes) and Gorethax, the boss of every fifth wave.
+    /// z2 (walkers and the tougher brutes) and the new bodies; a boss (Silverback, Gorethax or Patient Zero) every third wave.
     /// </summary>
     public class Zombie : Enemy
     {
@@ -34,6 +34,14 @@ namespace Aronex
 
         public ZombieKind Kind => kind;
 
+        /// <summary>Bosses come every third wave and take turns: the Silverback, Gorethax, then Patient Zero (a giant).</summary>
+        static readonly string[] BossBodies = { "zape", "gore", "zvir" };
+        static readonly string[] BossNames = { "THE SILVERBACK", "GORETHAX", "PATIENT ZERO" };
+        static int BossIndex(int wave) => Mathf.Max(0, wave / 3 - 1) % BossBodies.Length;
+        public static string BossName(int wave) => BossNames[BossIndex(wave)];
+
+        static string Pick(params string[] ids) => ids[Random.Range(0, ids.Length)];
+
         public static Zombie Spawn(Vector3 floorPos, ZombieKind kind, int wave)
         {
             var go = new GameObject("Zombie_" + kind);
@@ -46,7 +54,7 @@ namespace Aronex
         /// <summary>Loads the models before the first wave so nothing hitches when a zombie appears.</summary>
         public static void Preload()
         {
-            foreach (var id in new[] { "z1", "z2", "gore" })
+            foreach (var id in new[] { "z1", "z2", "gore", "zwar", "zmale", "zvir", "zape" })
             {
                 var f = RigFile.Load(id);
                 if (f == null) continue;
@@ -62,20 +70,22 @@ namespace Aronex
             {
                 case ZombieKind.Runner:
                     MaxHP = 50f + wave * 4f; speed = Mathf.Min(1.15f + wave * 0.02f, 1.45f); scale = 0.96f; Points = 120; XP = 6; damage = 8f;
-                    CoinChance = 0.15f; AmmoChance = 0.12f; TrackRange = RunnerTrack; body = "z1";
+                    CoinChance = 0.15f; AmmoChance = 0.12f; TrackRange = RunnerTrack; body = Pick("z1", "zvir", "zwar");
                     break;
                 case ZombieKind.Brute:
                     MaxHP = 260f + wave * 20f; speed = 0.38f; scale = 1.16f; Points = 300; XP = 15; damage = 22f;
-                    CoinChance = 0.6f; CoinMax = 2; AmmoChance = 0.5f; TrackRange = BruteTrack; body = "z2";
+                    CoinChance = 0.6f; CoinMax = 2; AmmoChance = 0.5f; TrackRange = BruteTrack; body = Pick("z2", "zmale");
                     break;
                 case ZombieKind.Boss:
                     MaxHP = 900f + wave * 90f; speed = 0.55f; scale = 1.1f; Points = 1500; XP = 60; damage = 30f;
-                    CoinChance = 1f; CoinMax = 5; AmmoChance = 1f; TrackRange = RunnerTrack; body = "gore";
+                    CoinChance = 1f; CoinMax = 5; AmmoChance = 1f; TrackRange = RunnerTrack; body = BossBodies[BossIndex(wave)];
                     reach = 1.15f; hitReach = 1.7f; radius = 0.42f;
+                    if (body == "zape") { scale = 1f; speed = 0.7f; damage = 34f; }            // already 2.35 m tall, faster
+                    else if (body == "zvir") { scale = 1.45f; MaxHP *= 1.15f; }               // a giant of an ordinary zombie
                     break;
                 default:
                     MaxHP = 75f + wave * 5f; speed = Mathf.Min(Random.Range(0.4f, 0.55f) + wave * 0.015f, 0.8f); scale = Random.Range(0.95f, 1.05f);
-                    Points = 100; XP = 5; CoinChance = 0.12f; AmmoChance = 0.15f; TrackRange = WalkerTrack; body = Random.value < 0.6f ? "z1" : "z2";
+                    Points = 100; XP = 5; CoinChance = 0.12f; AmmoChance = 0.15f; TrackRange = WalkerTrack; body = Pick("z1", "z1", "z2", "zmale", "zwar", "zvir");
                     break;
             }
             speed = Mathf.Min(speed, 1.45f);   // a walking person (~1.4 m/s) can always get away

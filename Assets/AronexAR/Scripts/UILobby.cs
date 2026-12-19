@@ -83,7 +83,7 @@ namespace Aronex
             if (ng.IsHost)
             {
                 SetLabel(modeBtn, "Mode: " + (ng.Teams ? "teams" : "free for all"));
-                SetLabel(killsBtn, "Kills to win: " + ng.KillLimit);
+                SetLabel(killsBtn, (ng.Teams ? "Team kills: " : "Kills to win: ") + ng.KillLimit);
                 startBtn.interactable = ng.Players.Count >= 2 || Application.isEditor;
                 SetLabel(startBtn, ng.Players.Count >= 2 ? "Start match" : "Waiting for players...");
             }

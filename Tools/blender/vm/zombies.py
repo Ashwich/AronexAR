@@ -33,8 +33,11 @@ def only(*o):
     bpy.context.view_layer.objects.active = o[-1]
 
 
-def prep(f, height, tris, matname):
+def prep(f, height, tris, matname, drop=()):
     objs = G.imp(f"{CI}/src/{f}.glb")
+    for o in [o for o in objs if any(o.name.startswith(d) for d in drop)]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    objs = [o for o in objs if o.name in bpy.data.objects]
     sc = bpy.context.scene
     sc.frame_set(1); bpy.context.view_layer.update()
     P = []
@@ -283,9 +286,8 @@ def chain(names, par, i):
     return o
 
 
-def do_z1():
-    H = 1.72
-    objs, T = prep("z1", H, 14000, None)
+def do_z1(f="z1", H=1.72, tris=14000, drop=(), st=None):
+    objs, T = prep(f, H, tris, None, drop)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     names = [b.name for b in arm.data.bones]; par = [names.index(b.parent.name) if b.parent else -1 for b in arm.data.bones]
     def nz(m):
@@ -293,7 +295,7 @@ def do_z1():
     rest = np.array([nz(T @ arm.matrix_world @ b.matrix_local) for b in arm.data.bones])
     ms = []
     for o in objs:
-        m = skin_np(o, T, names); m["mats"] = ["z1"]; ms.append(m)
+        m = skin_np(o, T, names); m["mats"] = [f]; ms.append(m)
     m = joinz(ms); m["w"] = top4(m["w"])
     at = lambda s: rest[names.index(next(n for n in names if n.split(":")[-1].rsplit("_", 1)[0] == s))][:3, 3]
     uz = unit(at("Head") - at("Hips")); ux = at("RightUpLeg") - at("LeftUpLeg"); ux = unit(ux - uz * (ux @ uz)); Q = np.array([ux, np.cross(uz, ux), uz])
@@ -304,7 +306,7 @@ def do_z1():
     m["p"] = (P - c) * k; rest[:, :3, 3] = (rest[:, :3, 3] - c) * k
     g = lambda s: next(n for n in names if n.split(":")[-1].rsplit("_", 1)[0] == s)
     roles = dict(hips=g("Hips"), neck=g("Neck"), head=g("Head"), armL=(g("LeftArm"), g("LeftForeArm"), g("LeftHand")), armR=(g("RightArm"), g("RightForeArm"), g("RightHand")), legL=(g("LeftUpLeg"), g("LeftLeg"), g("LeftFoot")), legR=(g("RightUpLeg"), g("RightLeg"), g("RightFoot")), toeL=g("LeftToeBase"), toeR=g("RightToeBase"))
-    return finish("z1", m, names, par, rest, roles, [g("Spine"), g("Spine1"), g("Spine2")], H, dict(stand=0.955, wide=0.10, lean=20, sway=0.035, stride=0.62, arms="reach", limp=0.5, run=True, fall=1, thick=0.14))
+    return finish(f, m, names, par, rest, roles, [g("Spine"), g("Spine1"), g("Spine2")], H, st or dict(stand=0.955, wide=0.10, lean=20, sway=0.035, stride=0.62, arms="reach", limp=0.5, run=True, fall=1, thick=0.14))
 
 
 def custom(f, H, tris, J, rad, st, gate):
@@ -381,8 +383,79 @@ def g_gore(J):
     return g
 
 
+# ------------------------------------------------------------------ T-pose models without a skeleton (Dec 2026 pack)
+def j_tpose(m, H, cr=0.47):
+    """Joints from body proportions of a T-pose (facing +Y, up +Z, feet at 0, arms along X)."""
+    P = m["p"]; x, y, z = P.T
+    yb = np.median(y[(np.abs(x) < 0.1 * H) & (np.abs(z - 0.7 * H) < 0.05 * H)])
+    crotch = cr * H     # hanging clothes and fur make a measured crotch unreliable
+    xm = np.abs(x).max()
+    xm = np.abs(x[z > 0.5 * H]).max()
+    ap = P[(np.abs(x) > 0.35 * xm) & (np.abs(x) < 0.65 * xm) & (z > 0.5 * H)]
+    armz, army = np.median(ap[:, 2]), np.median(ap[:, 1])
+    yh = np.median(y[z > 0.93 * H])
+    o = {}
+    for s, sg in (("L", -1), ("R", 1)):
+        side = P[x * sg > 0]
+        kz = crotch * 0.52
+        kn = side[(np.abs(side[:, 2] - kz) < 0.03 * H) & (np.abs(side[:, 0]) < 0.25 * H)]
+        kx, ky = np.median(kn[:, 0]), np.median(kn[:, 1])
+        ft = side[(side[:, 2] < 0.06 * H) & (np.abs(side[:, 0]) < 0.16 * H)]
+        ax = np.median(ft[:, 0])
+        o["hip" + s] = np.array([kx * 0.85, yb, crotch + 0.02 * H]); o["knee" + s] = np.array([kx, ky, kz])
+        o["ankle" + s] = np.array([ax, np.median(ft[:, 1]) - 0.02 * H, 0.045 * H]); o["toe" + s] = np.array([ax, ft[:, 1].max() - 0.03 * H, 0.015 * H])
+        sx = sg * max(0.1 * H, 0.2 * xm)
+        o["clav" + s] = np.array([sg * 0.03 * H, yb, armz]); o["arm" + s] = np.array([sx, army, armz])
+        o["wrist" + s] = np.array([sg * (xm - 0.1 * H), army, armz]); o["tip" + s] = np.array([sg * xm, army, armz])
+        o["elbow" + s] = (o["arm" + s] + o["wrist" + s]) / 2 + np.array([0, -0.01 * H, 0])
+    o["hips"] = np.array([0, yb, crotch + 0.05 * H]); o["spine"] = np.array([0, yb, crotch + 0.05 * H + (armz - crotch) * 0.3])
+    o["chest"] = np.array([0, yb, crotch + (armz - crotch) * 0.65]); o["neck"] = np.array([0, yb, armz + 0.03 * H])
+    o["head"] = np.array([0, yh, armz + 0.08 * H]); o["top"] = np.array([0, yh, H])
+    return o
+
+
+def g_tpose(J, H):
+    cr = J["hipL"][2]; g = {}
+    for s, sg in (("L", -1), ("R", 1)):
+        for a in ("thigh", "shin", "foot"): g[a + s] = lambda p, sg=sg: (p[:, 0] * sg > -0.02 * H) & (p[:, 2] < cr + 0.08 * H)
+        ax, ex, wx = abs(J["arm" + s][0]), abs(J["elbow" + s][0]), abs(J["wrist" + s][0])
+        g["arm" + s] = lambda p, sg=sg, ax=ax: p[:, 0] * sg > ax * 0.7
+        g["fore" + s] = lambda p, sg=sg, ex=ex: p[:, 0] * sg > ex * 0.85
+        g["hand" + s] = lambda p, sg=sg, wx=wx: p[:, 0] * sg > wx - 0.03 * H
+    return g
+
+
+def tpose(f, H, tris, st, thick=1.0, cr=0.47):
+    from meshutil import sub
+    import gunspec
+    objs, T = prep(f, H, tris, None)
+    ms = []
+    for o in objs:
+        m = smooth_normals(o, G.mesh_np(o, T), T); m["mats"] = [f + "_" + "".join(c for c in x.lower() if c.isalnum()) for x in m["mats"]]; ms.append(m)
+    m = gunspec.join(ms)
+    t = m["p"][m["tri"]]; c = t.mean(1)      # blood pools and floor decals
+    m = sub(m, ~((t[:, :, 2].max(1) < 0.03 * H) | ((c[:, 2] < 0.06 * H) & ((np.abs(c[:, 0]) > 0.16 * H) | (np.abs(c[:, 1]) > 0.2 * H)))))
+    J = {k: np.array(v, float) for k, v in j_tpose(m, H, cr).items()}
+    print("JOINTS", f, {k: v.round(2).tolist() for k, v in J.items()})
+    k = H / 1.74 * thick
+    rad = {a: r * k for a, r in dict(hips=.13, spine=.15, chest=.17, neck=.07, head=.12, shoulder=.10, arm=.065, fore=.05, hand=.05, thigh=.09, shin=.07, foot=.06).items()}
+    bones = [("hips", None, "hips", "spine"), ("spine", "hips", "spine", "chest"), ("chest", "spine", "chest", "neck"), ("neck", "chest", "neck", "head"), ("head", "neck", "head", "top")]
+    for s in "LR":
+        bones += [("shoulder" + s, "chest", "clav" + s, "arm" + s), ("arm" + s, "shoulder" + s, "arm" + s, "elbow" + s), ("fore" + s, "arm" + s, "elbow" + s, "wrist" + s), ("hand" + s, "fore" + s, "wrist" + s, "tip" + s),
+                  ("thigh" + s, "hips", "hip" + s, "knee" + s), ("shin" + s, "thigh" + s, "knee" + s, "ankle" + s), ("foot" + s, "shin" + s, "ankle" + s, "toe" + s)]
+    segs = {b: (a, c, rad[b[:-1] if b[-1] in "LR" else b]) for b, _, a, c in bones}
+    names = auto_weights(m, J, segs, g_tpose(J, H)); m["w"] = top4(m["w"])
+    par = [names.index(p) if p else -1 for _, p, _, _ in bones]; rest = np.array([mat(None, J[a]) for _, _, a, _ in bones])
+    roles = dict(hips="hips", neck="neck", head="head", **{"arm" + s: ("arm" + s, "fore" + s, "hand" + s) for s in "LR"}, **{"leg" + s: ("thigh" + s, "shin" + s, "foot" + s) for s in "LR"}, toeL=J["toeL"], toeR=J["toeR"])
+    return finish(f, m, names, par, rest, roles, ["spine", "chest"], H, st)
+
+
 if __name__ == "__main__":
     w = sys.argv[sys.argv.index("--") + 1:]
     if "z1" in w: do_z1()
     if "z2" in w: custom("z2", H2, 99999, j_z2, dict(hips=.13, spine=.15, chest=.17, neck=.07, head=.12, shoulder=.10, arm=.065, fore=.05, hand=.05, thigh=.09, shin=.07, foot=.06), dict(stand=0.965, wide=0.11, lean=10, sway=0.04, stride=0.66, arms="reach", limp=0.2, fall=-1, thick=0.17), g_z2)
     if "gore" in w: custom("gore", HG, 36000, j_gore, dict(hips=.30, spine=.34, chest=.36, neck=.16, head=.20, shoulder=.22, arm=.17, fore=.14, hand=.14, thigh=.20, shin=.17, foot=.15), dict(stand=0.97, wide=0.36, lean=8, sway=0.07, stride=0.75, arms="claw", limp=0.0, heavy=True, fall=1, thick=0.42), g_gore)
+    if "zmale" in w: tpose("zmale", 1.78, 16000, dict(stand=0.965, wide=0.11, lean=12, sway=0.04, stride=0.64, arms="reach", limp=0.3, fall=-1, thick=0.17))
+    if "zvir" in w: tpose("zvir", 1.80, 16000, dict(stand=0.96, wide=0.11, lean=16, sway=0.05, stride=0.66, arms="reach", limp=0.15, run=True, fall=1, thick=0.16))
+    if "zape" in w: tpose("zape", 2.35, 16000, dict(stand=0.95, wide=0.30, lean=14, sway=0.07, stride=0.72, arms="claw", limp=0.0, heavy=True, fall=1, thick=0.40), 1.5, 0.37)
+    if "zwar" in w: do_z1("zwar", 1.75, 15000, ("Icosphere",), dict(stand=0.955, wide=0.11, lean=18, sway=0.04, stride=0.64, arms="reach", limp=0.35, run=True, fall=-1, thick=0.15))

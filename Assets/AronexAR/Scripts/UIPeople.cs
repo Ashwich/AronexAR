@@ -179,7 +179,7 @@ namespace Aronex
                 pTagName.text = NetGame.I.SameTeam(who) ? who.name.ToUpper() + "  <size=22>TEAM</size>" : who.name.ToUpper();
                 pTagName.color = who.alive ? c : new Color(0.7f, 0.7f, 0.7f);
                 pShownHp = Mathf.Lerp(pShownHp, who.ShownHp, 1f - Mathf.Exp(-16f * dt));
-                float f = Mathf.Clamp01(pShownHp / 100f);
+                float f = Mathf.Clamp01(pShownHp / NetGame.MaxHp);
                 SetFill(pTagFill, f);
                 pTagFillImg.color = f > 0.5f ? Palette.Lime : f > 0.25f ? Palette.Gold : Palette.Red;
             }

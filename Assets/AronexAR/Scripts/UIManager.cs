@@ -120,12 +120,13 @@ namespace Aronex
         {
             var rt = NewRect("Text", parent);
             var t = rt.gameObject.AddComponent<Text>();
-            t.font = font;
+            // New design type: Sofia Sans for text, the extra-condensed cut for big headings.
+            t.font = style == FontStyle.Normal ? DFont(DF.Sans) : size >= 56 ? DFont(DF.Cond) : DFont(DF.SansBold);
             t.text = s;
-            t.fontSize = size;
+            t.fontSize = size >= 56 && style != FontStyle.Normal ? Mathf.RoundToInt(size * 1.15f) : size;
             t.color = c;
             t.alignment = a;
-            t.fontStyle = style;
+            t.fontStyle = style == FontStyle.Italic ? FontStyle.Italic : FontStyle.Normal;
             t.raycastTarget = false;
             t.supportRichText = true;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -142,20 +143,20 @@ namespace Aronex
 
         Button Btn(Transform parent, string label, string sub, Color accent, Vector2 anchor, Vector2 pos, Vector2 size, System.Action onClick, out Text subText)
         {
-            var bg = Img(parent, "Btn_" + label, Palette.Panel, true);
+            // New design: flat, solid buttons. Gold and lime are filled with dark text, the rest are ink with a colour strip.
+            bool filled = accent == Palette.Gold || accent == Palette.Lime;
+            Color fg = filled ? DInk : Color.white;
+            var bg = Img(parent, "Btn_" + label, accent == Palette.Gold ? DGold : accent == Palette.Lime ? DLime : DInk, true);
             Place(bg.rectTransform, anchor, pos, size);
-            var outline = bg.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(accent.r, accent.g, accent.b, 0.85f);
-            outline.effectDistance = new Vector2(2f, -2f);
 
-            var bar = Img(bg.transform, "Accent", accent);
+            var bar = Img(bg.transform, "Accent", filled ? new Color(0f, 0f, 0f, 0f) : accent == Palette.Cyan ? DCyan : accent == Palette.Magenta || accent == Palette.Red ? DPink : accent);
             bar.rectTransform.anchorMin = new Vector2(0f, 0f);
             bar.rectTransform.anchorMax = new Vector2(0f, 1f);
             bar.rectTransform.pivot = new Vector2(0f, 0.5f);
             bar.rectTransform.sizeDelta = new Vector2(10f, 0f);
             bar.rectTransform.anchoredPosition = Vector2.zero;
 
-            var t = Txt(bg.transform, label, size.y >= 110f ? 40 : 32, Color.white, TextAnchor.MiddleLeft);
+            var t = Txt(bg.transform, label, size.y >= 110f ? 40 : 32, fg, TextAnchor.MiddleLeft);
             Stretch(t.rectTransform);
             t.rectTransform.offsetMin = new Vector2(36f, sub != null ? size.y * 0.36f : 0f);
             t.rectTransform.offsetMax = new Vector2(-16f, sub != null ? -6f : 0f);
@@ -163,7 +164,7 @@ namespace Aronex
             subText = null;
             if (sub != null)
             {
-                subText = Txt(bg.transform, sub, 24, new Color(1f, 1f, 1f, 0.65f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                subText = Txt(bg.transform, sub, 24, new Color(fg.r, fg.g, fg.b, 0.7f), TextAnchor.MiddleLeft, FontStyle.Normal);
                 Stretch(subText.rectTransform);
                 subText.rectTransform.offsetMin = new Vector2(36f, 8f);
                 subText.rectTransform.offsetMax = new Vector2(-16f, -size.y * 0.6f);
@@ -838,7 +839,7 @@ namespace Aronex
                     ? "<color=#00E5FF>" + ng.TeamScore(0) + "</color>  -  <color=#FF33BF>" + ng.TeamScore(1) + "</color>"
                     : (me != null ? me.kills + " KILLS" : "");
                 timerText.text = (ng.CurPhase == NetGame.Phase.Countdown ? "STARTING IN " + t : (t / 60) + ":" + (t % 60).ToString("00")) +
-                                 "   FIRST TO " + (ng.Teams ? ng.KillLimit * 2 : ng.KillLimit);
+                                 "   FIRST TO " + ng.KillLimit;
                 if (deathRoot.activeSelf)
                 {
                     int left = Mathf.Max(0, Mathf.CeilToInt(deathUntil - Time.time));

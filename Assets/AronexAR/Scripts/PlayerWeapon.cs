@@ -834,12 +834,11 @@ namespace Aronex
                 if (zone != PeopleTracker.Zone.None && !blocked)
                 {
                     bool head = zone == PeopleTracker.Zone.Head;
-                    float mult = head ? 1.6f : zone == PeopleTracker.Zone.Legs ? 0.75f : 1f;
+                    float mult = head ? Weapons.HeadMult : zone == PeopleTracker.Zone.Legs ? Weapons.LegMult : 1f;
                     Vector3 at = ray.GetPoint(dist);
-                    float dmg = w.damage * mult * Random.Range(0.92f, 1.08f);
+                    float dmg = Weapons.MpDamage(w) * mult * Random.Range(0.95f, 1.05f);
                     if (NetGame.I.ShootPerson(personShotTarget, dmg, head))
                     {
-                        VFX.DamageNumber(at, dmg, head);
                         VFX.Sparks(at, -ray.direction, Skin.beam);
                         VFX.Burst(at, head ? Palette.Red : new Color(1f, 0.35f, 0.15f), head ? 22 : 12, 2.2f, 0.03f, 0.3f, stretch: true, radius: 0.03f);
                         UIManager.I.PersonHit(head, vp);
@@ -853,7 +852,7 @@ namespace Aronex
             if (col != null)
             {
                 float falloff = Mathf.Lerp(1f, 0.55f, Mathf.InverseLerp(w.range * 0.3f, w.range, Vector3.Distance(ray.origin, end)));
-                float dmg = w.damage * falloff * Random.Range(0.92f, 1.08f);
+                float dmg = (NetGame.Active ? Weapons.MpDamage(w) : w.damage) * falloff * Random.Range(0.92f, 1.08f);
                 var hb = col.GetComponent<Hitbox>();
                 var ph = col.GetComponent<PlayerHitbox>();
                 if (hb != null && hb.owner != null && !hb.owner.Dead)
@@ -868,7 +867,7 @@ namespace Aronex
                 }
                 else if (ph != null && ph.owner != null)
                 {
-                    enemyHit = ph.owner.OnShot(dmg * (ph.head ? 1.6f : 1f), ph.head, end);
+                    enemyHit = ph.owner.OnShot(dmg * (ph.head ? Weapons.HeadMult : 1f), ph.head, end);
                     anyStrong |= ph.head;
                 }
                 else

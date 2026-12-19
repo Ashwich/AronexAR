@@ -36,8 +36,9 @@ namespace Aronex
             var f = DFrame(intro, DInk);
             var bgArt = DArt(f, "splash_bg", 0, 0, 1280, 591);
             // the game's zombies (rendered from their 3D models), lurching in from both sides
-            var zl = DArt(f, "splash_zombie_l", 520, 236, 330, 370);
-            var zr = DArt(f, "splash_zombie_r", 980, 214, 340, 392);
+            var zl = DArt(f, "splash_zombie_l", 470, 150, 400, 449);
+            var zr = DArt(f, "splash_zombie_r", 750, 105, 420, 484);
+            zr.transform.SetSiblingIndex(zl.transform.GetSiblingIndex());   // the boss stands behind
             DArt(f, "logo_white", 48, 168, 598, 104);
             DText(f, "Loading...", 48, 312, 360, 36, 32, Color.white, DF.Cond);
             DBox(f, 48, 360, 360, 14, DTrack);

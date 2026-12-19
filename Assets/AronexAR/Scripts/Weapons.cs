@@ -103,6 +103,34 @@ namespace Aronex
         /// <summary>The free pistol everyone has, carried as the second gun.</summary>
         public const string Sidearm = "n9";
 
+        // ---- Multiplayer damage: set by how many body hits a gun needs, not by its zombie damage.
+        public const float HeadMult = 2f, LegMult = 0.7f;
+
+        /// <summary>Body hits (full shotgun blasts, rockets) to take a full-health player down.</summary>
+        public static float ShotsToKill(WeaponDef w)
+        {
+            if (w.special == Special.Rocket) return 2f;
+            if (w.special == Special.Flame) return 45f;
+            if (w.mode == FireMode.Bolt) return 3f;
+            if (w.kind == "SHOTGUN") return 6f;
+            if (w.kind == "MARKSMAN") return 6f;
+            if (w.kind == "REVOLVER" || w.kind == "HAND CANNON") return 10f;
+            if (w.kind == "SMG") return 26f;
+            if (w.kind == "MACHINE GUN") return 24f;
+            if (w.kind == "BATTLE RIFLE") return 20f;
+            return 22f;    // rifles and pistols
+        }
+
+        /// <summary>One bullet (or pellet) on the body, in multiplayer. Damage upgrades still count.</summary>
+        public static float MpDamage(WeaponDef w)
+        {
+            var b = Get(w.id);
+            float up = b != null && b.damage > 0f ? w.damage / b.damage : 1f;
+            return NetGame.MaxHp / ShotsToKill(w) / Mathf.Max(1, w.pellets) * up;
+        }
+
+        public static float MpDps(WeaponDef w) => MpDamage(w) * w.pellets / w.interval;
+
         public static WeaponDef Get(string id)
         {
             foreach (var w in All) if (w.id == id) return w;

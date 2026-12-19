@@ -147,7 +147,7 @@ namespace Aronex
                 Wave++;
                 bool zombies = Mode == GameMode.ZombieSurvival;
                 UIManager.I.Banner(zombies ? "WAVE " + Wave : "WAVE " + Wave + " / " + DroneWaves,
-                                   !zombies ? "HOSTILE DRONES INBOUND" : BossWave ? "GORETHAX IS COMING" : "THE DEAD ARE RISING");
+                                   !zombies ? "HOSTILE DRONES INBOUND" : BossWave ? Zombie.BossName(Wave) + " IS COMING" : "THE DEAD ARE RISING");
                 Sfx.Play("wave", 0.8f);
                 yield return new WaitForSeconds(2.2f);
                 yield return StartCoroutine(SpawnWave());
@@ -175,8 +175,8 @@ namespace Aronex
             }
         }
 
-        /// <summary>Every fifth zombie wave ends with the boss.</summary>
-        bool BossWave => Mode == GameMode.ZombieSurvival && Wave % 5 == 0;
+        /// <summary>Every third zombie wave ends with a boss.</summary>
+        bool BossWave => Mode == GameMode.ZombieSurvival && Wave % 3 == 0;
 
         /// <summary>The guessed floor was replaced by the real one: everything standing on it moves with it.</summary>
         void OnFloorMoved(float y)

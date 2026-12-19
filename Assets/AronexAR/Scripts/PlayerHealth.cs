@@ -6,7 +6,7 @@ namespace Aronex
     {
         public static PlayerHealth I { get; private set; }
 
-        public const float Max = 100f;
+        public static float Max => NetGame.Active ? NetGame.MaxHp : 100f;
         public float HP { get; private set; } = Max;
         public bool Alive { get; private set; } = true;
         float lastHit;
@@ -60,7 +60,7 @@ namespace Aronex
 
         void Feedback(float amount)
         {
-            UIManager.I.DamageFlash(Mathf.Clamp01(amount / 20f) + 0.35f);
+            UIManager.I.DamageFlash(Mathf.Clamp01(amount / (Max * 0.2f)) + 0.35f);
             ARRig.I.Shake(0.025f, 0.25f);
             Sfx.Play("hurt", 0.8f, Random.Range(0.9f, 1.1f));
             if (NetGame.Active)

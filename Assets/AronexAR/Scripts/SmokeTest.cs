@@ -219,7 +219,7 @@ namespace Aronex
             Shot("05_n9_fire");
             pw.ReleaseFire();
 
-            foreach (var id in new[] { "m4", "scar", "m248", "de", "n9", "ar7", "vx9", "b12", "ls", "kr", "ch" })
+            foreach (var id in new[] { "m4", "scar", "m248", "de", "n9", "ar7", "vx9", "b12", "ls", "kr", "ch", "tent", "sty", "leo", "asmg", "ak74", "apo", "m12", "blast", "sea", "aby", "rep", "flame", "sfr", "hpmg", "rpg" })
             {
                 Step("gun " + id);
                 var def = Weapons.Get(id);
@@ -548,7 +548,7 @@ namespace Aronex
                 photo.LoadImage(File.ReadAllBytes(Path.Combine(Application.dataPath, "../Tools/test/pose.jpg")));
                 // a pretend opponent standing in front of the camera, so the tag and hits have someone to belong to
                 var cam = ARRig.I.Cam.transform;
-                var fake = new NetGame.Player { id = 77, name = "Rahul", hp = 100f, alive = true, team = (byte)(1 - NetGame.I.Me.team), lastSeen = Time.time };
+                var fake = new NetGame.Player { id = 77, name = "Rahul", hp = NetGame.MaxHp, alive = true, team = (byte)(1 - NetGame.I.Me.team), lastSeen = Time.time };
                 NetGame.I.Players[77] = fake;
                 fake.avatar = RemotePlayer.Create(fake);
                 fake.avatar.SetPose(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f, 180f, 0f);
@@ -629,19 +629,19 @@ namespace Aronex
                 yield return Wait(0.3f);   // our pose gets recorded
                 Vector3 front = ng.ToArena(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f);
                 Vector3 behind = ng.ToArena(cam.position - Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f);
-                foreach (var p in new[] { mate, foe }) { p.synced = true; p.poseAt = Time.time; p.arenaPos = front; p.alive = true; p.hp = 100f; p.shieldUntil = 0f; }
+                foreach (var p in new[] { mate, foe }) { p.synced = true; p.poseAt = Time.time; p.arenaPos = front; p.alive = true; p.hp = NetGame.MaxHp; p.shieldUntil = 0f; }
                 me.synced = true;
 
                 bool friendly = ng.ShootPerson(mate, 30f);
                 ng.ReportHit(mate.id, 30f, false);
                 yield return Wait(0.2f);
                 log.AppendLine("[teams] shot teammate " + mate.name + ": counted " + friendly + ", hp " + mate.hp.ToString("0"));
-                if (friendly || mate.hp < 100f) { errors++; log.AppendLine("[teams] ERROR teammate took damage"); }
+                if (friendly || mate.hp < NetGame.MaxHp) { errors++; log.AppendLine("[teams] ERROR teammate took damage"); }
 
                 bool hit = ng.ShootPerson(foe, 30f);
                 yield return Wait(0.2f);
                 log.AppendLine("[teams] shot enemy " + foe.name + " in front: counted " + hit + ", hp " + foe.hp.ToString("0"));
-                if (!hit || foe.hp > 70.5f) { errors++; log.AppendLine("[teams] ERROR enemy in front took no damage"); }
+                if (!hit || foe.hp > NetGame.MaxHp - 29.5f) { errors++; log.AppendLine("[teams] ERROR enemy in front took no damage"); }
 
                 int rej0 = ng.RejectedHits;
                 foe.arenaPos = behind; foe.poseAt = Time.time;
@@ -666,15 +666,19 @@ namespace Aronex
                 // kill -> team score
                 yield return Wait(1.1f);
                 foe.poseAt = Time.time;
-                foe.hp = 100f;
+                foe.hp = 150f;
                 int score0 = ng.TeamScore(me.team);
                 if (foe.alive) { ng.ReportHit(foe.id, 200f, true); }
                 yield return Wait(0.3f);
                 log.AppendLine("[teams] after the kill: enemy alive " + foe.alive + ", my team score " + score0 + " -> " + ng.TeamScore(me.team));
                 if (ng.TeamScore(me.team) <= score0 && foe.alive) { errors++; log.AppendLine("[teams] ERROR kill not counted"); }
 
+                // multiplayer damage table: body hits to take a full-health player down
+                foreach (var w in Weapons.All)
+                    log.AppendLine("[mpdmg] " + w.id + ": " + Weapons.MpDamage(w).ToString("0.0") + " per hit x" + w.pellets + ", body " + Mathf.CeilToInt(NetGame.MaxHp / (Weapons.MpDamage(w) * w.pellets)) + ", head " + Mathf.CeilToInt(NetGame.MaxHp / (Weapons.MpDamage(w) * w.pellets * Weapons.HeadMult)));
+
                 // health kit: hurt ourselves, put a kit under our feet
-                ng.ReportHit(me.id, 45f, false);
+                ng.ReportHit(me.id, 245f, false);
                 yield return Wait(0.6f);
                 Shot("24_pubg_health_hurt");
                 float hp0 = PlayerHealth.I.HP;

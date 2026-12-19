@@ -16,7 +16,11 @@ namespace Aronex
         public static NetGame I { get; private set; }
         public const int Proto = 7;
         public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
-        public const float MatchSeconds = 300f, RespawnDelay = 5f, SpawnShield = 2f;
+        public const float RespawnDelay = 5f, SpawnShield = 2f;
+        /// <summary>Multiplayer health: high, so a fight lasts (about 20+ rifle hits to the body).</summary>
+        public const float MaxHp = 500f;
+        /// <summary>Match clock: long enough for the kill target (team deathmatch to 40 gets 10 minutes).</summary>
+        public float MatchSeconds => Mathf.Clamp(KillLimit * 15f, 300f, 1200f);
 
         public enum Phase : byte { Lobby, Setup, Countdown, Match, Results }
 
@@ -25,7 +29,7 @@ namespace Aronex
             public byte id, team;
             public string name = "", gun = Weapons.Sidearm;
             public int kills, deaths;
-            public float hp = 100f;
+            public float hp = MaxHp;
             public bool alive = true, ready;
             public IPEndPoint ep;
             public float lastSeen, respawnAt, shieldUntil;
@@ -59,7 +63,7 @@ namespace Aronex
         public byte MyId { get; private set; }
         public Phase CurPhase { get; private set; }
         public bool Teams { get; private set; }
-        public int KillLimit { get; private set; } = 15;
+        public int KillLimit { get; private set; } = 30;
         public float TimeLeft { get; private set; }
         public bool Calibrated { get; private set; }
         public string Status { get; set; } = "";
@@ -238,7 +242,17 @@ namespace Aronex
         public void HostCycleKillLimit()
         {
             if (!IsHost) return;
-            KillLimit = KillLimit >= 25 ? 5 : KillLimit + 5;
+            int[] steps = { 10, 20, 30, 40, 50, 75, 100 };
+            int i = System.Array.FindIndex(steps, x => x > KillLimit);
+            KillLimit = i < 0 ? steps[0] : steps[i];
+            SendLobby();
+        }
+
+        /// <summary>Host: kill target up or down by 5 (team deathmatch: the first team to reach it wins).</summary>
+        public void HostStepKillLimit(int d)
+        {
+            if (!IsHost) return;
+            KillLimit = Mathf.Clamp(KillLimit + d, 5, 150);
             SendLobby();
         }
 
@@ -279,7 +293,7 @@ namespace Aronex
         public void HostStartSetup()
         {
             if (!IsHost || CurPhase == Phase.Countdown || CurPhase == Phase.Match) return;
-            foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; p.ready = false; }
+            foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = MaxHp; p.alive = true; p.ready = false; }
             CountdownEnd = Time.time + CountdownSeconds;
             SetPhase(Phase.Countdown);
         }
@@ -360,7 +374,7 @@ namespace Aronex
                     PeopleTracker.I.Active = true;
                     if (!IsHost) { matchEndAt = Time.time + t; TimeLeft = t; }
                     Feed.Clear();
-                    foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; }
+                    foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = MaxHp; p.alive = true; }
                     GameManager.I.MultiplayerFloorNow();
                     StopMarker();
                     if (!IsHost && !Synced)
@@ -480,7 +494,7 @@ namespace Aronex
             Players.TryGetValue(shooter, out var s);
             if (s != null && shooter != target && Teams && s.team == t.team) return;
             if (s != null && shooter != target && !HitPlausible(s, t, dmg)) { RejectedHits++; return; }
-            t.hp -= Mathf.Clamp(dmg, 0f, 200f);
+            t.hp -= Mathf.Clamp(dmg, 0f, MaxHp);
             t.hitBy = shooter; t.hitHead = head;
             if (t.hp <= 0f)
             {
@@ -498,7 +512,7 @@ namespace Aronex
                 {
                     int score = 0;
                     foreach (var pl in Players.Values) if (s != null && pl.team == s.team) score += pl.kills;
-                    if (score >= KillLimit * 2) { SendLobby(); SetPhase(Phase.Results); return; }
+                    if (score >= KillLimit) { SendLobby(); SetPhase(Phase.Results); return; }
                 }
             }
             SendLobby();
@@ -515,7 +529,7 @@ namespace Aronex
                     if (!p.alive && Time.time >= p.respawnAt)
                     {
                         p.alive = true;
-                        p.hp = 100f;
+                        p.hp = MaxHp;
                         p.shieldUntil = Time.time + SpawnShield;
                         var r = new Pkt(Msg.Respawn, MyId, NextSeq());
                         r.W.Write(p.id);
@@ -580,7 +594,7 @@ namespace Aronex
             foreach (var pl in Players.Values)
             {
                 p.W.Write(pl.id); p.W.Write(pl.name); p.W.Write(pl.team); p.W.Write((short)pl.kills); p.W.Write((short)pl.deaths);
-                p.W.Write((byte)Mathf.CeilToInt(pl.hp)); p.W.Write(pl.alive); p.W.Write(pl.ready); p.W.Write(pl.gun);
+                p.W.Write((ushort)Mathf.CeilToInt(pl.hp)); p.W.Write(pl.alive); p.W.Write(pl.ready); p.W.Write(pl.gun);
                 p.W.Write(pl.hitBy); p.W.Write(pl.hitHead); p.W.Write(pl.synced || pl.id == 0);
             }
             Broadcast(p.Bytes, false);
@@ -858,7 +872,7 @@ namespace Aronex
                 keep.Add(id);
                 if (!Players.TryGetValue(id, out var p)) { p = new Player { id = id }; Players[id] = p; }
                 p.name = r.ReadString(); p.team = r.ReadByte(); p.kills = r.ReadInt16(); p.deaths = r.ReadInt16();
-                p.hp = r.ReadByte(); p.alive = r.ReadBoolean(); p.ready = r.ReadBoolean(); p.gun = r.ReadString();
+                p.hp = r.ReadUInt16(); p.alive = r.ReadBoolean(); p.ready = r.ReadBoolean(); p.gun = r.ReadString();
                 p.hitBy = r.ReadByte(); p.hitHead = r.ReadBoolean(); p.synced = r.ReadBoolean();
                 p.lastSeen = Time.time;
             }
@@ -947,11 +961,11 @@ namespace Aronex
         {
             if (!Players.TryGetValue(id, out var p)) return;
             p.alive = true;
-            p.hp = 100f;
+            p.hp = MaxHp;
             if (p.avatar != null) p.avatar.Respawn();
             if (id == MyId)
             {
-                PlayerHealth.I.SetFromNetwork(100f, true);
+                PlayerHealth.I.SetFromNetwork(MaxHp, true);
                 PlayerWeapon.I.Refill();
                 PlayerWeapon.I.Grenades = 2;
                 UIManager.I.HideDeath();

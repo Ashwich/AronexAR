@@ -19,7 +19,7 @@ namespace Aronex
         public NetGame.Player data;
 
         Vector3 targetPos;
-        float targetYaw, shownHp = 100f;
+        float targetYaw, shownHp = NetGame.MaxHp;
         bool hasPose;
         Transform bodyT, headT, holo, tag, hpFill, ring;
         CapsuleCollider body;
@@ -119,7 +119,7 @@ namespace Aronex
             tag.position = transform.position + back + Vector3.up * 0.32f;
 
             shownHp = Mathf.Lerp(shownHp, data.ShownHp, 1f - Mathf.Exp(-14f * Time.deltaTime));
-            float f = Mathf.Clamp01(shownHp / 100f);
+            float f = Mathf.Clamp01(shownHp / NetGame.MaxHp);
             hpFill.localScale = new Vector3(0.3f * f, 0.022f, 1f);
             hpFill.localPosition = new Vector3(-0.15f * (1f - f), 0.04f, 0f);
             bool alive = data.alive;
@@ -142,7 +142,6 @@ namespace Aronex
         {
             if (!data.alive || NetGame.I.SameTeam(data)) return false;
             NetGame.I.ReportHit(data.id, dmg, head);
-            VFX.DamageNumber(point, dmg, head);
             VFX.Burst(point, color, 14, 2f, 0.035f, 0.35f, stretch: true, radius: 0.02f);
             return true;
         }
