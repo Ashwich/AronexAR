@@ -686,6 +686,7 @@ namespace Aronex
                 ng.HostSpawnPickupAt(NetGame.PickupKind.Ammo, ng.ToArena(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 1.6f));
                 yield return Wait(0.8f);
                 Shot("24c_ammo_can_in_room");
+                pw.EmptyReserveForTest();
                 int ammoBefore = ng.Pickups.Count;
                 cam.parent.position += Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 1.6f;   // walk onto it
                 yield return Wait(1f);
