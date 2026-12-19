@@ -656,9 +656,12 @@ namespace Aronex
                 foe.arenaPos = front; foe.poseAt = Time.time; foe.hp = 1000f;   // stays alive through the burst
                 yield return Wait(1.1f);
                 foe.poseAt = Time.time;
-                for (int i = 0; i < 12; i++) ng.ReportHit(foe.id, 60f, false);   // way more than any gun fires in a second
-                log.AppendLine("[check] 12 x 60 damage in one frame: enemy hp " + foe.hp.ToString("0") + ", alive " + foe.alive + ", rejected so far " + ng.RejectedHits);
-                if (ng.RejectedHits <= rej0) { errors++; log.AppendLine("[check] ERROR fire-rate check let everything through"); }
+                int rej1 = ng.RejectedHits;
+                for (int i = 0; i < 25; i++) ng.ReportHit(foe.id, 60f, false);   // 1500 damage at once: more than any gun can fire in a second
+                float dealt = 1000f - foe.hp;
+                var gdef = Weapons.Get(me.gun);
+                log.AppendLine("[check] 25 x 60 damage in one frame (gun " + gdef.name + ", " + gdef.Dps.ToString("0") + " dps): accepted " + dealt.ToString("0") + ", rejected " + (ng.RejectedHits - rej1));
+                if (ng.RejectedHits - rej1 == 0 || dealt >= 1499f) { errors++; log.AppendLine("[check] ERROR fire-rate check let everything through"); }
 
                 // kill -> team score
                 yield return Wait(1.1f);

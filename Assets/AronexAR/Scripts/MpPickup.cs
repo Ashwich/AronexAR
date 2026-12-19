@@ -76,9 +76,10 @@ namespace Aronex
             var cam = ARRig.I.Cam.transform;
             Vector3 d = transform.position - cam.position; d.y = 0f;
             if (d.magnitude > Range || Time.time < nextAsk) return;
-            if (data.kind == NetGame.PickupKind.Health && PlayerHealth.I.HP >= PlayerHealth.Max - 0.5f)
+            bool full = data.kind == NetGame.PickupKind.Health ? PlayerHealth.I.HP >= PlayerHealth.Max - 0.5f : PlayerWeapon.I.AmmoFull;
+            if (full)
             {
-                if (Time.time > nextFullMsg) { nextFullMsg = Time.time + 3f; UIManager.I.Toast("HEALTH FULL"); }
+                if (Time.time > nextFullMsg) { nextFullMsg = Time.time + 3f; UIManager.I.Toast(data.kind == NetGame.PickupKind.Health ? "HEALTH FULL" : "AMMO FULL"); }
                 return;
             }
             nextAsk = Time.time + 0.5f;

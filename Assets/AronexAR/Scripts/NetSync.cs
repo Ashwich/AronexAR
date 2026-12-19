@@ -216,7 +216,9 @@ namespace Aronex
         {
             // Fire rate: no more damage per second than the shooter's guns can deal (with headshots and margin).
             if (Time.time - s.dmgWindowStart > 1f) { s.dmgWindowStart = Time.time; s.dmgWindow = 0f; }
-            float maxDps = Mathf.Max(Weapons.Get(s.gun).Dps, Weapons.Get(Weapons.Sidearm).Dps) * 1.6f * 1.5f + 40f;
+            // (one second of the faster gun, all headshots, +20%, plus one extra shot for timing)
+            var g = Weapons.Get(s.gun); var side = Weapons.Get(Weapons.Sidearm);
+            float maxDps = Mathf.Max(g.Dps, side.Dps) * 1.6f * 1.2f + Mathf.Max(g.damage * g.pellets, side.damage * side.pellets) * 1.6f;
             if (s.dmgWindow + dmg > maxDps) return false;
             // Aim: the target must be roughly in front of the shooter (generous: positions are shared roughly).
             if (s.synced && t.synced && Time.time - s.poseAt < 1f && Time.time - t.poseAt < 1f)

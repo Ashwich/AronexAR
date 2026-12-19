@@ -771,6 +771,9 @@ namespace Aronex
             return added;
         }
 
+        /// <summary>Every gun's spare ammo is full (an ammo pickup would be wasted).</summary>
+        public bool AmmoFull { get { for (int i = 0; i < slots.Count; i++) if (reserve[i] < ReserveMax(slots[i])) return false; return true; } }
+
         public bool Uses(AmmoType type) { foreach (var s in slots) if (s.ammo == type) return true; return false; }
 
         void AutoReload() => StartReload();

@@ -54,10 +54,10 @@ namespace Aronex
                 Place(v.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(sx * 270f, sy * 195f), new Vector2(10f, 80f));
             }
             syncScanText = Txt(syncScan.transform, "", 32, Color.white);
-            Place(syncScanText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -320f), new Vector2(1400f, 50f));
+            Place(syncScanText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 310f), new Vector2(1400f, 50f));
             Shadow(syncScanText);
             var barBg = Img(syncScan.transform, "BarBg", new Color(0f, 0f, 0f, 0.5f));
-            Place(barBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -370f), new Vector2(500f, 16f));
+            Place(barBg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 265f), new Vector2(500f, 16f));
             syncBar = Img(barBg.transform, "Bar", Palette.Lime).rectTransform;
             SetFill(syncBar, 0f);
             syncScan.SetActive(false);
