@@ -96,6 +96,15 @@ namespace Aronex
             Destroy(t);
         }
 
+        IEnumerator KeepFakesAlive()
+        {
+            while (NetGame.I != null && NetGame.I.InSession)
+            {
+                foreach (var p in NetGame.I.Players.Values) if (p.id >= 70) { p.lastSeen = Time.time; p.poseAt = Time.time; }
+                yield return null;
+            }
+        }
+
         void Shot(string name)
         {
             const int w = 1280, h = 720;
@@ -498,6 +507,18 @@ namespace Aronex
             Shot("15a_lobby_browse");
             NetGame.I.Host();
             yield return Wait(1.5f);
+            // 4v4: seven pretend players join, team mode on
+            for (byte id = 80; id < 87; id++)
+                NetGame.I.Players[id] = new NetGame.Player { id = id, name = "Bot" + (id - 79), lastSeen = Time.time };
+            StartCoroutine(KeepFakesAlive());
+            NetGame.I.HostSetTeams(true);
+            yield return Wait(0.6f);
+            {
+                int b0 = 0, b1 = 0;
+                foreach (var p in NetGame.I.Players.Values) if (p.team == 0) b0++; else b1++;
+                log.AppendLine("[teams] 8 players: blue " + b0 + ", pink " + b1);
+                if (b0 != 4 || b1 != 4) { errors++; log.AppendLine("[teams] ERROR teams not 4v4"); }
+            }
             Shot("15_lobby_host");
             NetGame.I.HostStartSetup();
             yield return Wait(2f);
@@ -527,7 +548,7 @@ namespace Aronex
                 photo.LoadImage(File.ReadAllBytes(Path.Combine(Application.dataPath, "../Tools/test/pose.jpg")));
                 // a pretend opponent standing in front of the camera, so the tag and hits have someone to belong to
                 var cam = ARRig.I.Cam.transform;
-                var fake = new NetGame.Player { id = 77, name = "Rahul", hp = 100f, alive = true, team = 1, lastSeen = Time.time };
+                var fake = new NetGame.Player { id = 77, name = "Rahul", hp = 100f, alive = true, team = (byte)(1 - NetGame.I.Me.team), lastSeen = Time.time };
                 NetGame.I.Players[77] = fake;
                 fake.avatar = RemotePlayer.Create(fake);
                 fake.avatar.SetPose(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f, 180f, 0f);
@@ -591,6 +612,104 @@ namespace Aronex
                 PeopleTracker.I.TestImage = null;
                 NetGame.I.Players.Remove(77);
                 if (fake.avatar != null) Destroy(fake.avatar.gameObject);
+            }
+
+            Step("team rules, host checks, pickups, sync");
+            {
+                var ng = NetGame.I;
+                var me = ng.Me;
+                var cam = ARRig.I.Cam.transform;
+                NetGame.Player mate = null, foe = null;
+                foreach (var p in ng.Players.Values)
+                {
+                    if (p.id < 80) continue;
+                    if (p.team == me.team && mate == null) mate = p;
+                    if (p.team != me.team && foe == null) foe = p;
+                }
+                yield return Wait(0.3f);   // our pose gets recorded
+                Vector3 front = ng.ToArena(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f);
+                Vector3 behind = ng.ToArena(cam.position - Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 3f);
+                foreach (var p in new[] { mate, foe }) { p.synced = true; p.poseAt = Time.time; p.arenaPos = front; p.alive = true; p.hp = 100f; p.shieldUntil = 0f; }
+                me.synced = true;
+
+                bool friendly = ng.ShootPerson(mate, 30f);
+                ng.ReportHit(mate.id, 30f, false);
+                yield return Wait(0.2f);
+                log.AppendLine("[teams] shot teammate " + mate.name + ": counted " + friendly + ", hp " + mate.hp.ToString("0"));
+                if (friendly || mate.hp < 100f) { errors++; log.AppendLine("[teams] ERROR teammate took damage"); }
+
+                bool hit = ng.ShootPerson(foe, 30f);
+                yield return Wait(0.2f);
+                log.AppendLine("[teams] shot enemy " + foe.name + " in front: counted " + hit + ", hp " + foe.hp.ToString("0"));
+                if (!hit || foe.hp > 70.5f) { errors++; log.AppendLine("[teams] ERROR enemy in front took no damage"); }
+
+                int rej0 = ng.RejectedHits;
+                foe.arenaPos = behind; foe.poseAt = Time.time;
+                yield return Wait(1.1f);   // new fire-rate window
+                foe.poseAt = Time.time;
+                float hpB = foe.hp;
+                ng.ReportHit(foe.id, 30f, false);
+                yield return Wait(0.2f);
+                log.AppendLine("[check] hit on an enemy standing BEHIND the shooter: hp " + hpB.ToString("0") + " -> " + foe.hp.ToString("0") + ", rejected " + (ng.RejectedHits - rej0));
+                if (foe.hp < hpB) { errors++; log.AppendLine("[check] ERROR impossible hit (target behind) was accepted"); }
+
+                foe.arenaPos = front; foe.poseAt = Time.time; foe.hp = 1000f;   // stays alive through the burst
+                yield return Wait(1.1f);
+                foe.poseAt = Time.time;
+                for (int i = 0; i < 12; i++) ng.ReportHit(foe.id, 60f, false);   // way more than any gun fires in a second
+                log.AppendLine("[check] 12 x 60 damage in one frame: enemy hp " + foe.hp.ToString("0") + ", alive " + foe.alive + ", rejected so far " + ng.RejectedHits);
+                if (ng.RejectedHits <= rej0) { errors++; log.AppendLine("[check] ERROR fire-rate check let everything through"); }
+
+                // kill -> team score
+                yield return Wait(1.1f);
+                foe.poseAt = Time.time;
+                foe.hp = 100f;
+                int score0 = ng.TeamScore(me.team);
+                if (foe.alive) { ng.ReportHit(foe.id, 200f, true); }
+                yield return Wait(0.3f);
+                log.AppendLine("[teams] after the kill: enemy alive " + foe.alive + ", my team score " + score0 + " -> " + ng.TeamScore(me.team));
+                if (ng.TeamScore(me.team) <= score0 && foe.alive) { errors++; log.AppendLine("[teams] ERROR kill not counted"); }
+
+                // health kit: hurt ourselves, put a kit under our feet
+                ng.ReportHit(me.id, 45f, false);
+                yield return Wait(0.6f);
+                Shot("24_pubg_health_hurt");
+                float hp0 = PlayerHealth.I.HP;
+                ng.HostSpawnPickupAt(NetGame.PickupKind.Health, ng.ToArena(cam.position));
+                yield return Wait(1.2f);
+                log.AppendLine("[pickup] health kit: hp " + hp0.ToString("0") + " -> " + PlayerHealth.I.HP.ToString("0") + ", pickups left " + ng.Pickups.Count);
+                if (PlayerHealth.I.HP <= hp0) { errors++; log.AppendLine("[pickup] ERROR health kit did not heal"); }
+                Shot("24b_pubg_health_healed");
+                ng.HostSpawnPickupAt(NetGame.PickupKind.Ammo, ng.ToArena(cam.position + Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 1.6f));
+                yield return Wait(0.8f);
+                Shot("24c_ammo_can_in_room");
+                int ammoBefore = ng.Pickups.Count;
+                cam.parent.position += Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 1.6f;   // walk onto it
+                yield return Wait(1f);
+                log.AppendLine("[pickup] ammo can: pickups " + ammoBefore + " -> " + ng.Pickups.Count);
+                if (ng.Pickups.Count >= ammoBefore) { errors++; log.AppendLine("[pickup] ERROR walking onto the ammo can did not take it"); }
+
+                // screens
+                ng.ShowMarker(3f);
+                yield return Wait(0.3f);
+                Shot("25_sync_picture");
+                ng.StopMarker();
+                ng.BeginSyncScan(3f);
+                yield return Wait(0.3f);
+                Shot("25b_sync_scanning");
+
+                // sync maths: pretend we see a teammate's screen; our room must line up with theirs
+                float trueYaw = 37f; Vector3 trueOrigin = new Vector3(1.2f, 0f, -0.7f);
+                mate.arenaPos = new Vector3(2f, 1.4f, 3f); mate.arenaYaw = 200f; mate.poseAt = Time.time; mate.showingMarker = true;
+                Vector3 markerWorld = trueOrigin + Quaternion.Euler(0f, trueYaw, 0f) * new Vector3(2f, 0f, 3f) + Vector3.up * 1.4f;
+                Vector3 normalWorld = Quaternion.Euler(0f, trueYaw + 200f + 180f, 0f) * Vector3.forward;
+                for (int i = 0; i < 25; i++) ng.AddSyncSample(markerWorld + Random.insideUnitSphere * 0.01f, normalWorld, mate);
+                Vector3 back = ng.ToArena(markerWorld);
+                float yawBack = ng.YawToArena(Quaternion.LookRotation(normalWorld).eulerAngles.y);
+                log.AppendLine("[sync] synced " + ng.Synced + ", teammate screen maps to " + back.ToString("F3") + " (want 2,_,3), facing " + Mathf.Repeat(yawBack, 360f).ToString("0.0") + " (want 20)");
+                if (!ng.Synced || new Vector2(back.x - 2f, back.z - 3f).magnitude > 0.03f || Mathf.Abs(Mathf.DeltaAngle(yawBack, 20f)) > 1f)
+                { errors++; log.AppendLine("[sync] ERROR sync maths wrong"); }
+                ng.EndSyncScan();
             }
             NetGame.I.Leave();
             GameManager.I.GoToMenu();

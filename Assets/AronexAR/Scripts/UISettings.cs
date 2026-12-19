@@ -6,7 +6,7 @@ namespace Aronex
     /// <summary>Settings screen, in-game pause menu, and the "camera access needed" screen.</summary>
     public partial class UIManager
     {
-        GameObject settingsScreen, creditsRoot, pauseRoot, permRoot;
+        GameObject settingsScreen, creditsRoot, pauseRoot, permRoot, syncShowBtn, syncScanBtn;
         Text soundValue, swayValue, camValue, pauseSound, pauseSway, permTitle, permBody;
         Button permAction;
         bool permDismissed;
@@ -124,7 +124,7 @@ namespace Aronex
             var dim = Img(pauseRoot.transform, "Dim", new Color(0.01f, 0.02f, 0.05f, 0.7f), true);
             Stretch(dim.rectTransform);
             var card = Card(pauseRoot.transform, "Card", Palette.Cyan, 0.6f);
-            Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 620f));
+            Place(card.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 740f));
             var t = Txt(card.transform, "PAUSED", 72, Color.white, TextAnchor.MiddleLeft);
             t.fontStyle = FontStyle.BoldAndItalic;
             Place(t.rectTransform, new Vector2(0f, 1f), new Vector2(50f, -80f), new Vector2(500f, 90f), new Vector2(0f, 0.5f));
@@ -139,8 +139,13 @@ namespace Aronex
                 () => { Settings.Sound = !Settings.Sound; RefreshSettings(); }).GetComponentInChildren<Text>();
             pauseSway = FlatBtn(card.transform, "SWAY", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(1f, 1f), new Vector2(-280f, -400f), new Vector2(440f, 84f), 28,
                 () => { Settings.Sway = Settings.SwayValues[(Settings.SwayIndex + 1) % Settings.SwayValues.Length]; RefreshSettings(); }).GetComponentInChildren<Text>();
+            // Multiplayer: re-sync with a teammate (scan their screen) or let someone scan yours.
+            syncShowBtn = FlatBtn(card.transform, "SYNC: SHOW MY SCREEN", new Color(1f, 1f, 1f, 0.1f), Palette.Cyan, new Vector2(0f, 1f), new Vector2(260f, -460f), new Vector2(420f, 84f), 26,
+                () => { ClosePause(); NetGame.I.ShowMarker(15f); }).gameObject;
+            syncScanBtn = FlatBtn(card.transform, "SYNC: SCAN A SCREEN", new Color(1f, 1f, 1f, 0.1f), Palette.Cyan, new Vector2(0f, 1f), new Vector2(260f, -560f), new Vector2(420f, 84f), 26,
+                () => { ClosePause(); NetGame.I.BeginSyncScan(15f); }).gameObject;
             var tip = Txt(card.transform, "Hide behind real walls: enemies lose sight of you and their shots hit the wall.", 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
-            Place(tip.rectTransform, new Vector2(0f, 0f), new Vector2(50f, 60f), new Vector2(1000f, 40f), new Vector2(0f, 0.5f));
+            Place(tip.rectTransform, new Vector2(0f, 0f), new Vector2(50f, 45f), new Vector2(1000f, 40f), new Vector2(0f, 0.5f));
             pauseRoot.SetActive(false);
         }
 
@@ -150,6 +155,9 @@ namespace Aronex
             pauseRoot.SetActive(true);
             pauseRoot.transform.SetAsLastSibling();
             RefreshSettings();
+            bool mp = GameManager.I.Mode == GameMode.Multiplayer && NetGame.Active;
+            syncShowBtn.SetActive(mp && NetGame.I.Calibrated);
+            syncScanBtn.SetActive(mp && !NetGame.I.IsHost);
             // Solo games freeze while paused; a multiplayer match keeps running for everyone else.
             if (GameManager.I.Mode != GameMode.Multiplayer) Time.timeScale = 0f;
         }

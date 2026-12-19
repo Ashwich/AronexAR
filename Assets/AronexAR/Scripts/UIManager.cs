@@ -70,6 +70,7 @@ namespace Aronex
             BuildPause();
             BuildPermission();
             BuildShop();
+            BuildSync();
             Settings.Apply();
             ShowMenu();
             BuildIntro();
@@ -553,6 +554,7 @@ namespace Aronex
             SetFill(hpFill, 1f);
             hpText = Txt(hpCard, "100", 32, Color.white, TextAnchor.MiddleRight);
             Place(hpText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-18f, 0f), new Vector2(100f, 44f), new Vector2(1f, 0.5f));
+            StyleHealthBar();
 
             // Centre banner
             var bannerRoot = NewRect("Banner", hud.transform);
@@ -884,8 +886,7 @@ namespace Aronex
         public void SetHealth(float v)
         {
             if (hpFill == null) return;
-            SetFill(hpFill, v);
-            hpFillImg.color = v > 0.5f ? Palette.Lime : v > 0.25f ? Palette.Gold : Palette.Red;
+            if (hpLag == null) { SetFill(hpFill, v); hpFillImg.color = v > 0.5f ? Palette.Lime : v > 0.25f ? Palette.Gold : Palette.Red; }
             hpText.text = Mathf.CeilToInt(Mathf.Max(0f, v) * PlayerHealth.Max).ToString();
         }
 
@@ -942,6 +943,7 @@ namespace Aronex
         void Update()
         {
             float dt = Time.deltaTime;
+            UpdateSync(dt);
 
             if (scan.activeSelf)
             {
@@ -975,6 +977,7 @@ namespace Aronex
                 if (hitTimer <= 0f) hitMarker.SetActive(false);
             }
             UpdatePeopleHud(dt);
+            UpdateHealthBar(dt);
 
             vignetteA = Mathf.MoveTowards(vignetteA, 0f, dt * 1.4f);
             float hpLow = PlayerHealth.I.Alive && PlayerHealth.I.HP / PlayerHealth.Max < 0.3f ? 0.25f + 0.1f * Mathf.Sin(Time.time * 6f) : 0f;

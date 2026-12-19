@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Aronex
 {
-    public enum Msg : byte { Beacon = 1, Join, Welcome, Lobby, Pose, Shot, Hit, Kill, Respawn, Phase, Ready, Grenade, Leave, Deny, Probe }
+    public enum Msg : byte { Beacon = 1, Join, Welcome, Lobby, Pose, Shot, Hit, Kill, Respawn, Phase, Ready, Grenade, Leave, Deny, Probe, Team, Pickup, PickupGone, Take }
 
     /// <summary>Tiny UDP socket wrapper: a background thread receives, the main thread drains the inbox.</summary>
     public class NetTransport : IDisposable

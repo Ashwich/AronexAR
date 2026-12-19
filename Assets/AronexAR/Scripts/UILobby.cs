@@ -12,11 +12,11 @@ namespace Aronex
         InputField nameField, ipField;
         Text lobbyStatus, lobbyIP, emptyRooms, sessionTitle, playersText, waitText;
         RectTransform roomList;
-        Button modeBtn, killsBtn, startBtn;
+        Button modeBtn, killsBtn, startBtn, teamBtn, balanceBtn;
         float roomsRefresh;
         int roomsShown = -1;
 
-        Text calibStatus, calibPlayers;
+        Text calibStatus, calibPlayers, calibSteps;
         Button setPointBtn, beginBtn;
 
         Text resTitle, resBoard, resReward, resWait;
@@ -91,13 +91,18 @@ namespace Aronex
             Place(sessionTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(800f, 60f));
             playersText = Txt(sessionPanel.transform, "", 32, Color.white, TextAnchor.UpperLeft);
             playersText.lineSpacing = 1.25f;
-            Place(playersText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(760f, 380f), new Vector2(0.5f, 1f));
+            playersText.fontSize = 28;
+            Place(playersText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -105f), new Vector2(760f, 300f), new Vector2(0.5f, 1f));
+            teamBtn = SmallBtn(sessionPanel.transform, "SWITCH TEAM", Palette.Cyan, new Vector2(0.5f, 0f), new Vector2(-195f, 320f), new Vector2(370f, 80f),
+                () => NetGame.I.SwitchTeam());
             hostControls = NewRect("Host", sessionPanel.transform).gameObject;
             Stretch((RectTransform)hostControls.transform);
             modeBtn = SmallBtn(hostControls.transform, "MODE: FREE FOR ALL", Palette.Magenta, new Vector2(0.5f, 0f), new Vector2(-195f, 220f), new Vector2(370f, 84f),
                 () => NetGame.I.HostSetTeams(!NetGame.I.Teams));
             killsBtn = SmallBtn(hostControls.transform, "KILLS TO WIN: 15", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(195f, 220f), new Vector2(370f, 84f),
                 () => NetGame.I.HostCycleKillLimit());
+            balanceBtn = SmallBtn(hostControls.transform, "BALANCE TEAMS", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(195f, 320f), new Vector2(370f, 80f),
+                () => NetGame.I.HostBalance());
             startBtn = SmallBtn(hostControls.transform, "START MATCH", Palette.Lime, new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(760f, 96f),
                 () => NetGame.I.HostStartSetup());
             waitText = Txt(sessionPanel.transform, "Waiting for the host to start...", 30, new Color(1f, 1f, 1f, 0.6f));
@@ -169,6 +174,7 @@ namespace Aronex
             foreach (var p in ng.Players.Values)
             {
                 string col = ng.Teams ? (p.team == 0 ? "#00E5FF" : "#FF33BF") : "#FFFFFF";
+                if (ng.Teams) sb.Append("<size=20><color=").Append(col).Append(">").Append(p.team == 0 ? "BLUE " : "PINK ").Append("</color></size>");
                 sb.Append("<color=").Append(col).Append(">").Append(p.name).Append("</color>");
                 if (p.id == 0) sb.Append("  <size=22><color=#FFCC33>HOST</color></size>");
                 if (p.id == ng.MyId) sb.Append("  <size=22><color=#AAAAAA>(you)</color></size>");
@@ -176,6 +182,10 @@ namespace Aronex
             }
             playersText.text = sb.ToString();
             hostControls.SetActive(ng.IsHost);
+            if (teamBtn.gameObject.activeSelf != ng.Teams) teamBtn.gameObject.SetActive(ng.Teams);
+            if (balanceBtn.gameObject.activeSelf != ng.Teams) balanceBtn.gameObject.SetActive(ng.Teams);
+            if (ng.Teams && ng.Me != null)
+                SetLabel(teamBtn, "JOIN " + (ng.Me.team == 0 ? "PINK" : "BLUE") + " TEAM");
             waitText.gameObject.SetActive(!ng.IsHost);
             if (ng.IsHost)
             {
@@ -223,32 +233,30 @@ namespace Aronex
         {
             calib = MakeScreen("Countdown");
             var card = Img(calib.transform, "Card", Palette.Panel);
-            Place(card.rectTransform, new Vector2(0.5f, 1f), new Vector2(-240f, -30f), new Vector2(1300f, 560f), new Vector2(0.5f, 1f));
-            var t = Txt(card.transform, "MATCH STARTING", 50, Palette.Cyan);
-            Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1260f, 70f));
+            // Small card in the top-left corner: the middle of the screen stays clear to aim at the host's phone.
+            Place(card.rectTransform, new Vector2(0f, 1f), new Vector2(24f, -24f), new Vector2(620f, 330f), new Vector2(0f, 1f));
+            var t = Txt(card.transform, "MATCH STARTING", 36, Palette.Cyan, TextAnchor.MiddleLeft);
+            Place(t.rectTransform, new Vector2(0f, 1f), new Vector2(30f, -40f), new Vector2(560f, 50f), new Vector2(0f, 0.5f));
             Glow(t, Palette.Magenta, 3f);
-            countNum = Txt(card.transform, "10", 170, Color.white);
+            countNum = Txt(card.transform, "10", 110, Color.white, TextAnchor.MiddleLeft);
             countNum.fontStyle = FontStyle.BoldAndItalic;
-            Place(countNum.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -200f), new Vector2(600f, 200f));
+            Place(countNum.rectTransform, new Vector2(0f, 1f), new Vector2(30f, -130f), new Vector2(200f, 120f), new Vector2(0f, 0.5f));
             Glow(countNum, Palette.Cyan, 4f);
-            var steps = Txt(card.transform,
-                "Everyone: stand next to the host and face the SAME direction.\n" +
-                "Hold your phone up and keep still until the count reaches 0.",
-                28, Color.white, TextAnchor.UpperCenter, FontStyle.Normal);
-            steps.lineSpacing = 1.2f;
-            Place(steps.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -330f), new Vector2(1200f, 110f), new Vector2(0.5f, 1f));
-            calibStatus = Txt(card.transform, "", 26, Palette.Gold);
-            Place(calibStatus.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1200f, 50f));
+            calibSteps = Txt(card.transform, "", 24, Color.white, TextAnchor.UpperLeft, FontStyle.Normal);
+            calibSteps.lineSpacing = 1.15f;
+            Place(calibSteps.rectTransform, new Vector2(0f, 1f), new Vector2(210f, -80f), new Vector2(390f, 150f), new Vector2(0f, 1f));
+            calibStatus = Txt(card.transform, "", 23, Palette.Gold, TextAnchor.MiddleLeft);
+            Place(calibStatus.rectTransform, new Vector2(0f, 0f), new Vector2(30f, 40f), new Vector2(570f, 50f), new Vector2(0f, 0.5f));
 
             var side = Img(calib.transform, "Players", Palette.Panel);
-            Place(side.rectTransform, new Vector2(1f, 1f), new Vector2(-24f, -30f), new Vector2(480f, 560f), new Vector2(1f, 1f));
-            calibPlayers = Txt(side.transform, "", 30, Color.white, TextAnchor.UpperLeft);
+            Place(side.rectTransform, new Vector2(1f, 1f), new Vector2(-24f, -24f), new Vector2(420f, 440f), new Vector2(1f, 1f));
+            calibPlayers = Txt(side.transform, "", 26, Color.white, TextAnchor.UpperLeft);
             calibPlayers.lineSpacing = 1.2f;
             Stretch(calibPlayers.rectTransform);
             calibPlayers.rectTransform.offsetMin = new Vector2(30f, 20f);
             calibPlayers.rectTransform.offsetMax = new Vector2(-20f, -30f);
 
-            beginBtn = SmallBtn(calib.transform, "CANCEL", Palette.Red, new Vector2(0.5f, 0f), new Vector2(-240f, 150f), new Vector2(520f, 130f),
+            beginBtn = SmallBtn(calib.transform, "CANCEL", Palette.Red, new Vector2(1f, 0f), new Vector2(-250f, 60f), new Vector2(400f, 100f),
                 () => NetGame.I.HostCancelCountdown());
             SmallBtn(calib.transform, "LEAVE", new Color(0.7f, 0.7f, 0.75f), new Vector2(0f, 0f), new Vector2(150f, 60f), new Vector2(240f, 80f), () =>
             {
@@ -276,9 +284,18 @@ namespace Aronex
             }
             countNum.color = n <= 3 ? Palette.Red : Color.white;
             bool scanning = !ARRig.I.HasFloor && !ARRig.I.Desktop;
-            calibStatus.text = scanning ? "Point your phone at the floor for a moment..." : ng.IsHost ? (ng.CanCancel ? "You can still cancel" : "Starting - can't cancel now") : "Waiting for the host...";
+            calibSteps.text = ng.IsHost
+                ? "Hold your phone up so the others can see your screen. Keep still."
+                : "Point your camera at the host's screen (the black and white picture) for 2 seconds.";
+            calibStatus.text = scanning ? "Also show the floor for a moment..." : ng.IsHost ? (ng.CanCancel ? "You can still cancel" : "Starting - can't cancel now")
+                : ng.Synced ? "SYNCED - you can move anywhere" : "Not synced yet";
             var sb = new StringBuilder("<color=#AAAAAA>PLAYERS</color>\n");
-            foreach (var p in ng.Players.Values) sb.Append(p.name).Append(p.id == ng.MyId ? "  <color=#888888>(you)</color>" : "").Append('\n');
+            foreach (var p in ng.Players.Values)
+            {
+                bool ok = p.id == 0 || p.synced || (p.id == ng.MyId && ng.Synced);
+                sb.Append(ok ? "<color=#7CFF8A>OK</color>  " : "<color=#888888>..</color>  ").Append(p.name)
+                  .Append(p.id == ng.MyId ? "  <color=#888888>(you)</color>" : "").Append('\n');
+            }
             calibPlayers.text = sb.ToString();
             bool showCancel = ng.IsHost;
             if (beginBtn.gameObject.activeSelf != showCancel) beginBtn.gameObject.SetActive(showCancel);

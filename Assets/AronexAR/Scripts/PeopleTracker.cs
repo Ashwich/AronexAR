@@ -45,6 +45,9 @@ namespace Aronex
         /// <summary>The models loaded and run on this phone.</summary>
         public bool Working => workers && failures < 6;
         public float LastMs { get; private set; }
+        /// <summary>Completed body readings per second (for the status line).</summary>
+        public float RunsPerSecond { get; private set; }
+        int doneCount; float doneSince;
         // play-test diagnostics
         public float DbgScore, DbgFlag; public int DbgRuns, DbgDetections; public string DbgStage = "";
         public RenderTexture DbgFrame => frame;
@@ -94,7 +97,8 @@ namespace Aronex
                     anchors[i, 0] = float.Parse(v[0], System.Globalization.CultureInfo.InvariantCulture);
                     anchors[i, 1] = float.Parse(v[1], System.Globalization.CultureInfo.InvariantCulture);
                 }
-                var backend = SystemInfo.supportsComputeShaders ? BackendType.GPUCompute : BackendType.CPU;
+                // Phones: the graphics chip. Editor / cloud play-test (no real GPU there): the processor.
+                var backend = SystemInfo.supportsComputeShaders && !Application.isEditor ? BackendType.GPUCompute : BackendType.CPU;
                 det = new Worker(ModelLoader.Load(detA), backend);
                 var lmModel = ModelLoader.Load(lmA);
                 lm = new Worker(lmModel, backend);
@@ -149,6 +153,8 @@ namespace Aronex
                     DbgStage = "body read";
                     ReadBody();
                     LastMs = (Time.realtimeSinceStartup - t0) * 1000f;
+                    doneCount++;
+                    if (Time.time - doneSince > 1f) { RunsPerSecond = doneCount / (Time.time - doneSince); doneCount = 0; doneSince = Time.time; }
                     return;
                 }
                 if (Time.time < nextRun) return;

@@ -11,10 +11,10 @@ namespace Aronex
     /// Shared space: the host taps START and a 10 s countdown runs on every phone. Everyone stands next to the
     /// host facing the same way; when it ends each phone takes where it is as the shared start point.
     /// </summary>
-    public class NetGame : MonoBehaviour
+    public partial class NetGame : MonoBehaviour
     {
         public static NetGame I { get; private set; }
-        public const int Proto = 6;
+        public const int Proto = 7;
         public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
         public const float MatchSeconds = 300f, RespawnDelay = 5f, SpawnShield = 2f;
 
@@ -32,6 +32,14 @@ namespace Aronex
             public RemotePlayer avatar;
             public byte hitBy = 255;    // who hit this player last (for the "shot from there" arrow)
             public bool hitHead;
+            // where they are in the shared room (arena) space, from their pose messages
+            public Vector3 arenaPos; public float arenaYaw, arenaPitch, poseAt = -99f;
+            public bool showingMarker, synced;
+            // our own shots, shown at once before the host confirms (instant hits)
+            public float predHp = 999f, predUntil;
+            // host: damage this shooter dealt in the last second (fire-rate check)
+            public float dmgWindow, dmgWindowStart;
+            public float ShownHp => Time.time < predUntil ? Mathf.Min(hp, predHp) : hp;
         }
 
         public class Room
@@ -93,7 +101,9 @@ namespace Aronex
             if (f.sqrMagnitude < 0.001f) f = Vector3.forward;
             originYaw = Quaternion.LookRotation(f.normalized).eulerAngles.y;
             Calibrated = true;
+            if (IsHost && Me != null) Me.synced = true;   // the host's room space is the shared one
             VFX.FloorPulse(new Vector3(originPos.x, GameManager.I.FloorY, originPos.z));
+            RefreshPickupViews();
             SendReady();
         }
 
@@ -232,17 +242,43 @@ namespace Aronex
             SendLobby();
         }
 
+        /// <summary>Splits everyone evenly (host "BALANCE" and when team mode is switched on).</summary>
         void AssignTeams()
         {
             int i = 0;
             foreach (var p in Players.Values) p.team = (byte)(Teams ? i++ % 2 : 0);
         }
 
+        int TeamCount(int team) { int n = 0; foreach (var p in Players.Values) if (p.team == team) n++; return n; }
+
+        public const int TeamMax = 4;
+
+        public void HostBalance() { if (IsHost && CurPhase == Phase.Lobby) { AssignTeams(); SendLobby(); } }
+
+        void HostSetTeam(Player p, byte team)
+        {
+            if (!Teams || CurPhase != Phase.Lobby || team > 1 || p.team == team) return;
+            if (TeamCount(team) >= TeamMax) return;
+            p.team = team;
+            SendLobby();
+        }
+
+        /// <summary>Ask to play on the other team (lobby, team mode).</summary>
+        public void SwitchTeam()
+        {
+            var me = Me;
+            if (me == null || !Teams) return;
+            byte want = (byte)(1 - me.team);
+            if (IsHost) { HostSetTeam(me, want); return; }
+            var p = new Pkt(Msg.Team, MyId, NextSeq());
+            p.W.Write(want);
+            SendReliable(p.Bytes, hostEp);
+        }
+
         /// <summary>Lobby -> a 10 second countdown on every phone, then the match.</summary>
         public void HostStartSetup()
         {
             if (!IsHost || CurPhase == Phase.Countdown || CurPhase == Phase.Match) return;
-            AssignTeams();
             foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; p.ready = false; }
             CountdownEnd = Time.time + CountdownSeconds;
             SetPhase(Phase.Countdown);
@@ -299,6 +335,7 @@ namespace Aronex
             {
                 case Phase.Lobby:
                     ARRig.I.SetPeopleDetection(false);
+                    StopMarker(); EndSyncScan(); ClearPickups(); Synced = false;
                     if (PeopleTracker.I != null) PeopleTracker.I.Active = false;
                     Calibrated = false;
                     GameManager.I.MultiplayerLobby();
@@ -310,7 +347,12 @@ namespace Aronex
                     PeopleTracker.I.Active = true;
                     CountdownEnd = Time.time + t;
                     Calibrated = false;
+                    ClearPickups();
                     GameManager.I.MultiplayerCountdown();
+                    // The host's room space is everyone's: the host fixes it now and shows the sync picture;
+                    // everyone else points their phone at the host's screen for ~2 seconds.
+                    if (IsHost) { SetStartPoint(); ShowMarker(t + 1f); }
+                    else BeginSyncScan(t + 2f);
                     break;
                 case Phase.Match:
                     ARRig.I.SetPeopleDetection(true);
@@ -320,11 +362,18 @@ namespace Aronex
                     Feed.Clear();
                     foreach (var p in Players.Values) { p.kills = p.deaths = 0; p.hp = 100f; p.alive = true; }
                     GameManager.I.MultiplayerFloorNow();
-                    SetStartPoint();   // where this phone is right now = the shared start point
+                    StopMarker();
+                    if (!IsHost && !Synced)
+                    {
+                        EndSyncScan();
+                        SetStartPoint();   // no sync: fall back to "this phone stands where the host started"
+                        UIManager.I.Toast("NOT SYNCED  -  pause > SYNC and scan a teammate's screen");
+                    }
                     GameManager.I.MultiplayerBegin();
                     break;
                 case Phase.Results:
                     if (PeopleTracker.I != null) PeopleTracker.I.Active = false;
+                    StopMarker(); EndSyncScan(); ClearPickups();
                     GameManager.I.MultiplayerEnd();
                     break;
             }
@@ -384,6 +433,7 @@ namespace Aronex
             if (IsHost) { if (Players.TryGetValue(0, out var me)) me.ready = true; SendLobby(); return; }
             var p = new Pkt(Msg.Ready, MyId, NextSeq());
             p.W.Write(Calibrated);
+            p.W.Write(Synced);
             SendReliable(p.Bytes, hostEp);
         }
 
@@ -407,7 +457,11 @@ namespace Aronex
         public bool ShootPerson(Player target, float dmg, bool head = false)
         {
             if (target == null || !target.alive || CurPhase != Phase.Match) return false;
+            if (SameTeam(target)) return false;
+            if (Time.time < target.shieldUntil) return false;
             ReportHit(target.id, dmg, head);
+            target.predHp = Mathf.Min(target.ShownHp, 999f) - dmg;   // show it at once; the host confirms
+            target.predUntil = Time.time + 0.6f;
             return true;
         }
 
@@ -425,6 +479,7 @@ namespace Aronex
             if (!Players.TryGetValue(target, out var t) || !t.alive || Time.time < t.shieldUntil) return;
             Players.TryGetValue(shooter, out var s);
             if (s != null && shooter != target && Teams && s.team == t.team) return;
+            if (s != null && shooter != target && !HitPlausible(s, t, dmg)) { RejectedHits++; return; }
             t.hp -= Mathf.Clamp(dmg, 0f, 200f);
             t.hitBy = shooter; t.hitHead = head;
             if (t.hp <= 0f)
@@ -526,7 +581,7 @@ namespace Aronex
             {
                 p.W.Write(pl.id); p.W.Write(pl.name); p.W.Write(pl.team); p.W.Write((short)pl.kills); p.W.Write((short)pl.deaths);
                 p.W.Write((byte)Mathf.CeilToInt(pl.hp)); p.W.Write(pl.alive); p.W.Write(pl.ready); p.W.Write(pl.gun);
-                p.W.Write(pl.hitBy); p.W.Write(pl.hitHead);
+                p.W.Write(pl.hitBy); p.W.Write(pl.hitHead); p.W.Write(pl.synced || pl.id == 0);
             }
             Broadcast(p.Bytes, false);
             SyncLocalHealth();
@@ -620,8 +675,9 @@ namespace Aronex
                 }
             }
 
-            // Our pose, ~15 times a second.
-            if (MyId != 255 && Calibrated && GameManager.I.State == GameState.Playing && Time.time - lastPose > 0.066f)
+            // Our pose, 20 times a second (also during the countdown, so others can sync to our screen).
+            bool posing = GameManager.I.State == GameState.Playing || CurPhase == Phase.Countdown;
+            if (MyId != 255 && Calibrated && posing && Time.time - lastPose > 0.05f)
             {
                 lastPose = Time.time;
                 var cam = ARRig.I.Cam.transform;
@@ -630,8 +686,14 @@ namespace Aronex
                 p.V(ToArena(cam.position));
                 p.W.Write(YawToArena(cam.eulerAngles.y));
                 p.W.Write(cam.eulerAngles.x);
+                p.W.Write(ShowingMarker);
                 ToOthers(p.Bytes, false);
+                var me = Me;
+                if (me != null) { me.arenaPos = ToArena(cam.position); me.arenaYaw = YawToArena(cam.eulerAngles.y); me.arenaPitch = cam.eulerAngles.x; me.poseAt = Time.time; }
+                if (CurPhase == Phase.Match && IsHost) RecordVisited(ToArena(cam.position));
             }
+            SyncUpdate();
+            if (IsHost && CurPhase == Phase.Match) PickupsHostTick();
         }
 
         void HandleBeacon(IPEndPoint from, byte[] d)
@@ -692,7 +754,13 @@ namespace Aronex
                         ApplyHit(shooter, target, dmg, head);
                         break;
                     }
-                    case Msg.Ready: src.ready = r.ReadBoolean(); SendLobby(); break;
+                    case Msg.Ready:
+                        src.ready = r.ReadBoolean();
+                        if (r.BaseStream.Position < r.BaseStream.Length) src.synced = r.ReadBoolean();
+                        SendLobby();
+                        break;
+                    case Msg.Team: HostSetTeam(src, r.ReadByte()); break;
+                    case Msg.Take: HostTake(src, r.ReadInt32()); break;
                     case Msg.Leave: RemovePlayer(sender, " left"); break;
                 }
                 return;
@@ -732,6 +800,8 @@ namespace Aronex
                     break;
                 }
                 case Msg.Respawn: OnRespawn(r.ReadByte()); break;
+                case Msg.Pickup: ReadPickup(r); break;
+                case Msg.PickupGone: ReadPickupGone(r); break;
                 case Msg.Leave:
                     Leave();
                     Status = "The host ended the game.";
@@ -751,8 +821,8 @@ namespace Aronex
             if (Players.Count >= 8) { Deny(from, "Room is full (8 players)."); return; }
             if (CurPhase != Phase.Lobby) { Deny(from, "That match already started. Wait for the next round."); return; }
             var pl = new Player { id = nextId++, name = name, gun = gun, ep = from, lastSeen = Time.time };
+            pl.team = (byte)(Teams && TeamCount(1) < TeamCount(0) ? 1 : 0);
             Players[pl.id] = pl;
-            AssignTeams();
             AddFeed(name + " joined");
             Sfx.Play("beep", 0.5f, 1.3f);
             SendWelcome(pl);
@@ -789,7 +859,7 @@ namespace Aronex
                 if (!Players.TryGetValue(id, out var p)) { p = new Player { id = id }; Players[id] = p; }
                 p.name = r.ReadString(); p.team = r.ReadByte(); p.kills = r.ReadInt16(); p.deaths = r.ReadInt16();
                 p.hp = r.ReadByte(); p.alive = r.ReadBoolean(); p.ready = r.ReadBoolean(); p.gun = r.ReadString();
-                p.hitBy = r.ReadByte(); p.hitHead = r.ReadBoolean();
+                p.hitBy = r.ReadByte(); p.hitHead = r.ReadBoolean(); p.synced = r.ReadBoolean();
                 p.lastSeen = Time.time;
             }
             var gone = new List<byte>();
@@ -823,7 +893,11 @@ namespace Aronex
             byte id = r.ReadByte();
             Vector3 pos = Pkt.ReadV(r);
             float yaw = r.ReadSingle(), pitch = r.ReadSingle();
-            if (id == MyId || !Calibrated || !Players.TryGetValue(id, out var p)) return;
+            bool marker = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean();
+            if (id == MyId || !Players.TryGetValue(id, out var p)) return;
+            p.arenaPos = pos; p.arenaYaw = yaw; p.arenaPitch = pitch; p.poseAt = Time.time; p.showingMarker = marker;
+            if (CurPhase == Phase.Match) RecordVisited(pos);
+            if (!Calibrated) return;
             if (p.avatar == null) p.avatar = RemotePlayer.Create(p);
             p.avatar.SetPose(FromArena(pos), YawFromArena(yaw), pitch);
         }

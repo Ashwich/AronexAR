@@ -680,7 +680,13 @@ namespace Aronex
             {
                 // Body tracking (every phone): the shot lands where the body points say it does.
                 personBody = tracker.Seen;
-                if (personBody != null) personShotTarget = NetGame.I.TargetInView(ct.position, aim, 75f);
+                if (personBody != null) personShotTarget = NetGame.I.PlayerForBody(personBody, cam);
+                if (personShotTarget != null && NetGame.I.SameTeam(personShotTarget))
+                {
+                    var z = PeopleTracker.HitTest(personBody, new Vector2(0.5f, 0.5f), Screen.height * 0.012f);
+                    if (z != PeopleTracker.Zone.None) UIManager.I.Toast("FRIENDLY  -  " + personShotTarget.name.ToUpper() + " is on your team");
+                    personShotTarget = null; personBody = null;
+                }
             }
             else if (NetGame.Active)
             {
@@ -688,7 +694,7 @@ namespace Aronex
                 if (seen >= 0f) personHit = seen;
                 personShotTarget = personHit > 0.15f ? NetGame.I.TargetInView(ct.position, aim) : null;
             }
-            if (NetGame.Active && personHit < 0f && personBody == null && (tracker == null || !tracker.Working))
+            if (NetGame.Active && personHit < 0f && personBody == null && personShotTarget == null)
             {
                 // This phone can't find people in the picture (Android): a forgiving check on where they stand.
                 var t = NetGame.I.TargetInView(ct.position, aim);
@@ -831,6 +837,10 @@ namespace Aronex
                     hb.owner.TakeDamage(dmg * hb.multiplier, end, hb.isHead);
                     enemyHit = true;
                     anyStrong |= hb.isHead || hb.owner.Dead;
+                }
+                else if (ph != null && ph.owner != null && personBody != null && personShotTarget != null && ph.owner.data == personShotTarget)
+                {
+                    // their real body is on screen and this shot missed it: the guessed area does not count
                 }
                 else if (ph != null && ph.owner != null)
                 {

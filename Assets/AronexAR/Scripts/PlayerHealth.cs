@@ -52,6 +52,7 @@ namespace Aronex
         public void SetFromNetwork(float hp, bool alive)
         {
             if (hp < HP - 0.5f && Alive) Feedback(HP - hp);
+            else if (hp > HP + 5f && Alive && alive && HP > 0f) UIManager.I.HealFlash();
             HP = hp;
             Alive = alive;
             UIManager.I.SetHealth(HP / Max);

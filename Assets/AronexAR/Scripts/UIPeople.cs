@@ -159,7 +159,7 @@ namespace Aronex
             if (body != null)
             {
                 Vector2 torso = (body.pt[PeopleTracker.LShoulder] + body.pt[PeopleTracker.RShoulder] + body.pt[PeopleTracker.LHip] + body.pt[PeopleTracker.RHip]) * 0.25f;
-                who = NetGame.I.TargetInView(cam.transform.position, cam.ViewportPointToRay(new Vector3(torso.x, torso.y, 0f)).direction, 75f);
+                who = NetGame.I.PlayerForBody(body, cam);
                 if (who != null) TrackedId = who.id;
             }
 
@@ -176,9 +176,9 @@ namespace Aronex
                 pTagPos = (pTagPos - want).magnitude > 200f ? want : Vector2.Lerp(pTagPos, want, 1f - Mathf.Exp(-14f * dt));
                 pTag.anchoredPosition = pTagPos;
                 Color c = NetGame.I.Teams ? NetGame.TeamColor(who.team) : Palette.Orange;
-                pTagName.text = who.name.ToUpper();
+                pTagName.text = NetGame.I.SameTeam(who) ? who.name.ToUpper() + "  <size=22>TEAM</size>" : who.name.ToUpper();
                 pTagName.color = who.alive ? c : new Color(0.7f, 0.7f, 0.7f);
-                pShownHp = Mathf.Lerp(pShownHp, who.hp, 1f - Mathf.Exp(-10f * dt));
+                pShownHp = Mathf.Lerp(pShownHp, who.ShownHp, 1f - Mathf.Exp(-16f * dt));
                 float f = Mathf.Clamp01(pShownHp / 100f);
                 SetFill(pTagFill, f);
                 pTagFillImg.color = f > 0.5f ? Palette.Lime : f > 0.25f ? Palette.Gold : Palette.Red;

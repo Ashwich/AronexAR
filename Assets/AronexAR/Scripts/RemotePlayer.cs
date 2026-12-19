@@ -118,21 +118,22 @@ namespace Aronex
             ring.position = new Vector3(bodyT.position.x, floor + 0.01f, bodyT.position.z);
             tag.position = transform.position + back + Vector3.up * 0.32f;
 
-            shownHp = Mathf.Lerp(shownHp, data.hp, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            shownHp = Mathf.Lerp(shownHp, data.ShownHp, 1f - Mathf.Exp(-14f * Time.deltaTime));
             float f = Mathf.Clamp01(shownHp / 100f);
             hpFill.localScale = new Vector3(0.3f * f, 0.022f, 1f);
             hpFill.localPosition = new Vector3(-0.15f * (1f - f), 0.04f, 0f);
             bool alive = data.alive;
             // With body tracking the real person is the target: the guessed hitbox, hologram and floating tag go,
             // and the tag is drawn over the real person instead (UIPeople).
-            var pt = PeopleTracker.I;
-            bool tracking = pt != null && pt.Working && pt.Active;
-            bool tagged = tracking && UIManager.I.TrackedId == data.id;
-            body.enabled = alive && !tracking;
-            headCol.enabled = alive && !tracking;
-            holo.gameObject.SetActive(alive && !tracking);
-            ring.gameObject.SetActive(alive && !tracking);
+            // The hit areas around where they stand always stay on (they count when the body is not seen).
+            // While their real body is on screen, the tag is drawn over the person and the guess outline hides.
+            bool tagged = UIManager.I.TrackedId == data.id;
+            body.enabled = alive;
+            headCol.enabled = alive;
+            holo.gameObject.SetActive(alive && !tagged);
+            ring.gameObject.SetActive(alive && !tagged);
             tag.gameObject.SetActive(!tagged);
+            color = NetGame.I.Teams ? NetGame.TeamColor(data.team) : Palette.Orange;
             nameText.color = alive ? color : new Color(0.6f, 0.6f, 0.6f, 0.7f);
         }
 

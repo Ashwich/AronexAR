@@ -57,6 +57,8 @@ namespace Aronex
                 nextReturn = Time.time + (back ? Random.Range(2f, 4f) : 0.4f);
             }
             // Supply crates: one every ~40 s, sooner when nearly out of ammo.
+            // (Multiplayer: the host places shared health kits and ammo instead.)
+            if (Mode == GameMode.Multiplayer) return;
             var pw = PlayerWeapon.I;
             bool low = pw.LowAmmo;
             bool crateExists = false;
