@@ -23,22 +23,22 @@ namespace Aronex
     {
         public static readonly AttDef[] All =
         {
-            new AttDef { id = "iron", name = "IRON SIGHTS", slot = AttSlot.Optic, zoom = 1.1f, info = "The gun's own sights" },
-            new AttDef { id = "rd",   name = "RED DOT",     slot = AttSlot.Optic, zoom = 1.25f, price = 60,  info = "1x  -  a bright dot, quick to aim" },
-            new AttDef { id = "holo", name = "HOLO SIGHT",  slot = AttSlot.Optic, zoom = 1.35f, price = 80,  info = "1x  -  wide window, easy on the move" },
-            new AttDef { id = "sc2",  name = "2X SCOPE",    slot = AttSlot.Optic, zoom = 2f, overlay = true, price = 110, info = "2x zoom  -  steadier aim" },
-            new AttDef { id = "sc4",  name = "4X SCOPE",    slot = AttSlot.Optic, zoom = 4f, overlay = true, price = 160, info = "4x zoom  -  steadier aim" },
-            new AttDef { id = "sc6",  name = "6X SCOPE",    slot = AttSlot.Optic, zoom = 6f, overlay = true, price = 240, info = "6x zoom  -  long range" },
-            new AttDef { id = "sc8",  name = "8X SCOPE",    slot = AttSlot.Optic, zoom = 8f, overlay = true, price = 320, info = "8x zoom  -  sniper range" },
-            new AttDef { id = "vg",   name = "VERTICAL GRIP", slot = AttSlot.Grip, price = 70, info = "-25% recoil, tighter aimed fire" },
-            new AttDef { id = "ag",   name = "ANGLED GRIP",   slot = AttSlot.Grip, price = 70, info = "-20% hip-fire spread, faster aiming" },
-            new AttDef { id = "sup",  name = "SUPPRESSOR",    slot = AttSlot.Muzzle, price = 90, info = "Quiet shots, no muzzle flash" },
-            new AttDef { id = "las",  name = "LASER",         slot = AttSlot.Laser, price = 50, info = "-30% hip-fire spread, red aim dot" },
+            new AttDef { id = "iron", name = "Iron sights", slot = AttSlot.Optic, zoom = 1.1f, info = "The gun's own sights" },
+            new AttDef { id = "rd",   name = "Red dot",     slot = AttSlot.Optic, zoom = 1.25f, price = 60,  info = "1x, a bright dot, quick to aim" },
+            new AttDef { id = "holo", name = "Holo sight",  slot = AttSlot.Optic, zoom = 1.35f, price = 80,  info = "1x, wide window, easy on the move" },
+            new AttDef { id = "sc2",  name = "2x scope",    slot = AttSlot.Optic, zoom = 2f, overlay = true, price = 110, info = "2x zoom, steadier aim" },
+            new AttDef { id = "sc4",  name = "4x scope",    slot = AttSlot.Optic, zoom = 4f, overlay = true, price = 160, info = "4x zoom, steadier aim" },
+            new AttDef { id = "sc6",  name = "6x scope",    slot = AttSlot.Optic, zoom = 6f, overlay = true, price = 240, info = "6x zoom, long range" },
+            new AttDef { id = "sc8",  name = "8x scope",    slot = AttSlot.Optic, zoom = 8f, overlay = true, price = 320, info = "8x zoom, sniper range" },
+            new AttDef { id = "vg",   name = "Vertical grip", slot = AttSlot.Grip, price = 70, info = "-25% recoil, tighter aimed fire" },
+            new AttDef { id = "ag",   name = "Angled grip",   slot = AttSlot.Grip, price = 70, info = "-20% hip-fire spread, faster aiming" },
+            new AttDef { id = "sup",  name = "Suppressor",    slot = AttSlot.Muzzle, price = 90, info = "Quiet shots, no muzzle flash" },
+            new AttDef { id = "las",  name = "Laser",         slot = AttSlot.Laser, price = 50, info = "-30% hip-fire spread, red aim dot" },
         };
 
         public static readonly AttSlot[] Slots = { AttSlot.Optic, AttSlot.Grip, AttSlot.Muzzle, AttSlot.Laser };
 
-        public static string SlotName(AttSlot s) => s == AttSlot.Optic ? "OPTIC" : s == AttSlot.Grip ? "GRIP" : s == AttSlot.Muzzle ? "MUZZLE" : "LASER";
+        public static string SlotName(AttSlot s) => s == AttSlot.Optic ? "Optic" : s == AttSlot.Grip ? "Grip" : s == AttSlot.Muzzle ? "Muzzle" : "Laser";
 
         public static AttDef Get(string id)
         {
@@ -46,7 +46,7 @@ namespace Aronex
             return null;
         }
 
-        static readonly string[] Handguns = { "n9", "de", "kr", "ch" };
+        static readonly string[] Handguns = { "n9", "de", "kr", "ch", "tent", "leo", "sea", "apo" };
         public static bool Handgun(WeaponDef w) => System.Array.IndexOf(Handguns, w.id) >= 0;
 
         /// <summary>What a gun can take in a slot, best last. Optic lists start with the gun's free sight.</summary>
@@ -57,7 +57,11 @@ namespace Aronex
                 case AttSlot.Optic:
                     switch (w.id)
                     {
-                        case "vx9": return new[] { "iron", "rd", "holo", "sc2" };
+                        case "vx9": case "sty": case "asmg": return new[] { "iron", "rd", "holo", "sc2" };
+                        case "ak74": case "blast": case "aby": case "rep": return new[] { "iron", "rd", "holo", "sc2", "sc4" };
+                        case "sfr": return new[] { "iron", "rd", "holo", "sc4", "sc6", "sc8" };
+                        case "m12": return new[] { "iron", "rd", "holo" };
+                        case "hpmg": case "flame": case "rpg": return new[] { "iron" };
                         case "ar7": case "m4": return new[] { "iron", "rd", "holo", "sc2", "sc4" };
                         case "scar": case "m248": return new[] { "iron", "rd", "holo", "sc2", "sc4", "sc6" };
                         case "ls": return new[] { "sc4", "sc6", "sc8" };
@@ -65,11 +69,11 @@ namespace Aronex
                         default: return new[] { "iron", "rd" };   // pistols and revolvers
                     }
                 case AttSlot.Grip:
-                    return w.id == "m4" || w.id == "scar" || w.id == "ar7" || w.id == "m248" ? new[] { "vg", "ag" } : new string[0];
+                    return w.id == "m4" || w.id == "scar" || w.id == "ar7" || w.id == "m248" || w.id == "ak74" || w.id == "sfr" || w.id == "blast" || w.id == "aby" ? new[] { "vg", "ag" } : new string[0];
                 case AttSlot.Muzzle:
-                    return w.id == "n9" || w.id == "de" || w.id == "ar7" || w.id == "m4" || w.id == "scar" || w.id == "ls" ? new[] { "sup" } : new string[0];
+                    return w.id == "n9" || w.id == "de" || w.id == "ar7" || w.id == "m4" || w.id == "scar" || w.id == "ls" || w.id == "ak74" || w.id == "blast" ? new[] { "sup" } : new string[0];
                 default:
-                    return w.id == "ls" ? new string[0] : new[] { "las" };
+                    return w.id == "ls" || w.id == "flame" || w.id == "rpg" ? new string[0] : new[] { "las" };
             }
         }
 

@@ -13,28 +13,53 @@ namespace Aronex
 
         // ---------------- settings ----------------
 
+        Image soundSwitch;
+        RectTransform soundKnob;
+
         void BuildSettings()
         {
             settingsScreen = MakeScreen("Settings");
-            var bgr = Raw(settingsScreen.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 0.97f), new Color(0.03f, 0.14f, 0.2f, 0.95f)), Color.white, true);
-            Stretch(bgr.rectTransform);
-            var title = Txt(settingsScreen.transform, "SETTINGS", 72, Color.white, TextAnchor.MiddleLeft);
-            title.fontStyle = FontStyle.BoldAndItalic;
-            Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(190f, -80f), new Vector2(800f, 100f), new Vector2(0f, 0.5f));
-            FlatBtn(settingsScreen.transform, "<", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0f, 1f), new Vector2(100f, -80f), new Vector2(90f, 80f), 40, ShowMenu);
+            var f = DFrame(settingsScreen, DStage);
+            DHeader(f, "Settings", ShowMenu);
+            DText(f, "Aronex AR v" + Application.version, 900, 18, 332, 52, 18, DGrey, DF.SansBold, TextAnchor.MiddleRight);
 
-            float y = 330f;
-            soundValue = SettingRow("SOUND", "Game sounds and music", ref y, "", () => { Settings.Sound = !Settings.Sound; RefreshSettings(); });
-            swayValue = SettingRow("GUN SWAY", "How much the gun and hands follow your hand movement", ref y, "",
-                () => { Settings.Sway = Settings.SwayValues[(Settings.SwayIndex + 1) % Settings.SwayValues.Length]; RefreshSettings(); });
-            camValue = SettingRow("CAMERA ACCESS", "AR needs the camera. If you said no, allow it in your phone's settings", ref y, "",
-                ARRig.OpenAppSettings);
-            SettingRow("BUTTON LAYOUT", "Move and resize the FIRE, AIM and other buttons", ref y, "EDIT", ShowEditor);
-            SettingRow("NEARBY DEVICES", "Multiplayer needs Local Network access (iPhone) or Wi-Fi", ref y, "OPEN", ARRig.OpenAppSettings);
-            SettingRow("CREDITS", "The artists whose 3D models are in this game", ref y, "SHOW", ShowCredits);
+            // 2 x 3 grid of cards, as in the design.
+            const float cw = 584f, ch = 139.67f, gap = 16f;
+            int n = 0;
+            Transform Cell(string title, string help)
+            {
+                float x = 48 + (n % 2) * (cw + gap), y = 92 + (n / 2) * (ch + gap);
+                n++;
+                var c = DBox(f, x, y, cw, ch, DCard, false, "Row_" + title);
+                DText(c.transform, title, 22, ch / 2f - 44f, 400, 40, 34, DInk, DF.Cond, TextAnchor.LowerLeft);
+                DText(c.transform, help, 22, ch / 2f, 380, 50, 18, DGrey, DF.SansBold);
+                return c.transform;
+            }
 
-            var ver = Txt(settingsScreen.transform, "Aronex AR  v" + Application.version, 20, Dim40, TextAnchor.MiddleCenter, FontStyle.Normal);
-            Place(ver.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(800f, 30f));
+            var snd = Cell("Sound", "Game sounds and music");
+            var sb = DBtn(snd, "On", cw - 144, ch / 2f - 30f, 124, 60, DLime, DInk, 30, () => { Settings.Sound = !Settings.Sound; RefreshSettings(); });
+            soundSwitch = sb.targetGraphic as Image;
+            soundValue = sb.GetComponentInChildren<Text>();
+            soundValue.alignment = TextAnchor.MiddleLeft;
+            soundValue.rectTransform.offsetMin = new Vector2(22f, 0f);
+            soundKnob = DBox(sb.transform, 70, 6, 48, 48, DInk).rectTransform;
+
+            var sway = Cell("Gun sway", "How much the gun and hands follow your hand movement");
+            swayValue = DBtn(sway, "Light", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30,
+                () => { Settings.Sway = Settings.SwayValues[(Settings.SwayIndex + 1) % Settings.SwayValues.Length]; RefreshSettings(); }).GetComponentInChildren<Text>();
+
+            var lay = Cell("Button layout", "Move and resize the Fire, Aim and other buttons");
+            DBtn(lay, "Edit", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30, ShowEditor);
+
+            var cam = Cell("Camera access", "AR needs the camera. If you said no, allow it in your phone's settings.");
+            var cb = DBtn(cam, "Allowed", cw - 164, ch / 2f - 30f, 144, 60, new Color(0, 0, 0, 0), DGreen, 30, ARRig.OpenAppSettings);
+            camValue = cb.GetComponentInChildren<Text>();
+
+            var near = Cell("Nearby devices", "Multiplayer needs Local Network access (iPhone) or Wi-Fi");
+            DBtn(near, "Open", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30, ARRig.OpenAppSettings);
+
+            var cr = Cell("Credits", "The artists whose 3D models are in this game");
+            DBtn(cr, "Show", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30, ShowCredits);
         }
 
         // Model authors. The CC BY licence asks for name, title, source, licence and a note that the work was changed.
@@ -57,21 +82,23 @@ namespace Aronex
             {
                 creditsRoot = NewRect("Credits", settingsScreen.transform).gameObject;
                 Stretch((RectTransform)creditsRoot.transform);
-                var bg = Raw(creditsRoot.transform, "Backdrop", Grad(new Color(0.015f, 0.025f, 0.06f, 1f), new Color(0.03f, 0.14f, 0.2f, 1f)), Color.white, true);
-                Stretch(bg.rectTransform);
-                var title = Txt(creditsRoot.transform, "CREDITS", 64, Color.white, TextAnchor.MiddleLeft);
-                title.fontStyle = FontStyle.BoldAndItalic;
-                Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(190f, -80f), new Vector2(800f, 100f), new Vector2(0f, 0.5f));
-                FlatBtn(creditsRoot.transform, "<", new Color(1f, 1f, 1f, 0.1f), Color.white, new Vector2(0f, 1f), new Vector2(100f, -80f), new Vector2(90f, 80f), 40, () => creditsRoot.SetActive(false));
+                var cf = DFrame(creditsRoot, DStage);
+                DHeader(cf, "Credits", () => creditsRoot.SetActive(false));
                 var sb = new System.Text.StringBuilder("3D models from Sketchfab, changed for this game (fewer triangles, new texture sizes, new animations):\n\n");
                 foreach (var c in Credits)
                     sb.Append("<b>").Append(c[0]).Append("</b>  by ").Append(c[1]).Append("  -  ").Append(c[3])
-                      .Append("\n<size=17><color=#8FA3B5>sketchfab.com/3d-models/").Append(c[2]).Append("</color></size>\n");
+                      .Append("\n<size=17><color=#41515C>sketchfab.com/3d-models/").Append(c[2]).Append("</color></size>\n");
                 sb.Append("\n<b>BlazePose</b> body tracking (multiplayer)  by Google MediaPipe, Unity Inference Engine version by Unity  -  Apache 2.0")
-                  .Append("\n<size=17><color=#8FA3B5>huggingface.co/unity/inference-engine-blaze-pose     apache.org/licenses/LICENSE-2.0</color></size>\n");
-                sb.Append("\n<size=19><color=#8FA3B5>CC BY 4.0: creativecommons.org/licenses/by/4.0     Sketchfab Standard: sketchfab.com/licenses</color></size>");
-                var t = Txt(creditsRoot.transform, sb.ToString(), 25, Color.white, TextAnchor.UpperLeft, FontStyle.Normal);
-                Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(1560f, 880f), new Vector2(0.5f, 1f));
+                  .Append("\n<size=17><color=#41515C>huggingface.co/unity/inference-engine-blaze-pose     apache.org/licenses/LICENSE-2.0</color></size>\n");
+                sb.Append("\n<size=19><color=#41515C>CC BY 4.0: creativecommons.org/licenses/by/4.0     Sketchfab Standard: sketchfab.com/licenses</color></size>");
+                var card = DBox(cf, 48, 92, 1184, 470, DCard);
+                var view = DRect(card.transform, "View", 22, 16, 1140, 438);
+                view.gameObject.AddComponent<RectMask2D>();
+                view.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0);
+                var t = DText(view, sb.ToString(), 0, 0, 1140, 438, 15, DInk, DF.Sans);
+                t.rectTransform.sizeDelta = new Vector2(1140f, t.preferredHeight + 20f);
+                var sr = view.gameObject.AddComponent<ScrollRect>();
+                sr.content = t.rectTransform; sr.horizontal = false; sr.movementType = ScrollRect.MovementType.Clamped;
             }
             creditsRoot.SetActive(true);
             creditsRoot.transform.SetAsLastSibling();
@@ -102,12 +129,17 @@ namespace Aronex
 
         void RefreshSettings()
         {
-            soundValue.text = Settings.Sound ? "ON" : "OFF";
-            soundValue.color = Settings.Sound ? Palette.Lime : Dim60;
-            swayValue.text = Settings.SwayNames[Settings.SwayIndex];
+            soundValue.text = Settings.Sound ? "On" : "Off";
+            soundValue.color = DInk;
+            soundSwitch.color = Settings.Sound ? DLime : DOff;
+            soundValue.alignment = Settings.Sound ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+            soundValue.rectTransform.offsetMin = new Vector2(Settings.Sound ? 22f : 0f, 0f);
+            soundValue.rectTransform.offsetMax = new Vector2(Settings.Sound ? 0f : -22f, 0f);
+            soundKnob.anchoredPosition = new Vector2(Settings.Sound ? 70f : 6f, -6f);
+            swayValue.text = Title(Settings.SwayNames[Settings.SwayIndex]);
             bool denied = ARRig.I != null && ARRig.I.CameraDenied;
-            camValue.text = denied ? "ALLOW  >" : "ALLOWED";
-            camValue.color = denied ? Palette.Gold : Palette.Lime;
+            camValue.text = denied ? "Allow" : "Allowed";
+            camValue.color = denied ? DPink : DGreen;
             if (pauseSound != null)
             {
                 pauseSound.text = "SOUND: " + (Settings.Sound ? "ON" : "OFF");

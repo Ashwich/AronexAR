@@ -28,6 +28,19 @@ namespace AronexEditor
         /// <summary>Gun paintings: the "_m" maps hold numbers (metal, smoothness, glow), not colours.</summary>
         void OnPreprocessTexture()
         {
+            if (assetPath.Contains("/Resources/UI/"))
+            {
+                // Flat menu art: exact size, no mipmaps, see-through edges, lossless-looking on phones.
+                var ui = (TextureImporter)assetImporter;
+                ui.textureType = TextureImporterType.Default;
+                ui.npotScale = TextureImporterNPOTScale.None;
+                ui.mipmapEnabled = false;
+                ui.alphaIsTransparency = true;
+                ui.wrapMode = TextureWrapMode.Clamp;
+                ui.maxTextureSize = 2048;
+                ui.textureCompression = TextureImporterCompression.Uncompressed;
+                return;
+            }
             if (!assetPath.Contains("/Resources/GunTex/")) return;
             var ti = (TextureImporter)assetImporter;
             bool mask = assetPath.EndsWith("_m.png"), normal = assetPath.EndsWith("_n.png");

@@ -10,7 +10,7 @@ from meshutil import sub
 
 RES = "E:/AronexAR/Assets/AronexAR/Resources"
 S = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]], float)
-GIDS = ["m4", "scar", "m248", "de", "n9", "p9", "vx9", "ar7", "b12", "ls", "kr", "ch"]
+GIDS = ["m4", "scar", "m248", "de", "n9", "p9", "vx9", "ar7", "b12", "ls", "kr", "ch"] + ["sea", "tent", "flame", "rpg", "asmg", "sty", "ak74", "ak74t", "leo", "apo", "sfr", "hpmg", "m12", "blast", "rep", "aby"]
 
 
 class W:

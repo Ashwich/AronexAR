@@ -195,6 +195,17 @@ namespace Aronex
                 }
                 Save("explode", d);
             }
+            // Flame: a short rushing roar.
+            {
+                float dur = 0.14f; var d = Buf(dur); float lp = 0, lp2 = 0;
+                for (int i = 0; i < d.Length; i++)
+                {
+                    float k = i / (float)d.Length;
+                    lp += (Noise() - lp) * 0.18f; lp2 += (lp - lp2) * 0.3f;
+                    d[i] = lp2 * 2.4f * Mathf.Sin(Mathf.PI * k);
+                }
+                Save("flame", d);
+            }
             // Squish: wet short noise.
             {
                 float dur = 0.35f; var d = Buf(dur); float lp = 0;

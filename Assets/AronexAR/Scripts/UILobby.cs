@@ -24,102 +24,7 @@ namespace Aronex
 
         // ---------------- lobby ----------------
 
-        void BuildLobby()
-        {
-            lobby = MakeScreen("Lobby");
-            Dim(lobby, 0.85f);
-            var title = Txt(lobby.transform, "MULTIPLAYER", 76, Palette.Magenta);
-            Place(title.rectTransform, new Vector2(0.27f, 1f), new Vector2(0f, -70f), new Vector2(900f, 100f));
-            Glow(title, Palette.Cyan, 4f);
-
-            var left = Img(lobby.transform, "Left", Palette.Panel);
-            Place(left.rectTransform, new Vector2(0.27f, 0.5f), new Vector2(0f, -40f), new Vector2(860f, 780f));
-            var nl = Txt(left.transform, "YOUR NAME", 26, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleLeft);
-            Place(nl.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -50f), new Vector2(400f, 40f), new Vector2(0f, 0.5f));
-            nameField = Field(left.transform, "Enter your name", new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(780f, 80f), "");
-            nameField.characterLimit = 14;
-            nameField.onEndEdit.AddListener(v => NetGame.I.SaveName(v));
-
-            Btn(left.transform, "HOST A GAME", "Friends will see your name and tap JOIN", Palette.Lime, new Vector2(0.5f, 1f), new Vector2(0f, -240f), new Vector2(780f, 110f), () =>
-            {
-                NetGame.I.SaveName(nameField.text);
-                NetGame.I.Host();
-            }, out _);
-
-            // Two ways to be on the same network.
-            var how = Txt(left.transform, "PLAY ON THE SAME WI-FI, OR USE ONE PHONE'S HOTSPOT:", 22, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleLeft);
-            Place(how.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -328f), new Vector2(780f, 36f), new Vector2(0f, 0.5f));
-            SmallBtn(left.transform, "TURN ON MY HOTSPOT", Palette.Gold, new Vector2(0.5f, 1f), new Vector2(-197f, -392f), new Vector2(386f, 80f), () =>
-            {
-                OpenNetworkSettings(true);
-                NetGame.I.Status = "Turn on your hotspot (Settings > Personal Hotspot on iPhone, Hotspot & tethering on Android), come back and tap HOST A GAME. Friends connect to it, then open MULTIPLAYER.";
-            });
-            SmallBtn(left.transform, "JOIN A FRIEND'S HOTSPOT", Palette.Cyan, new Vector2(0.5f, 1f), new Vector2(197f, -392f), new Vector2(386f, 80f), () =>
-            {
-                OpenNetworkSettings(false);
-                NetGame.I.Status = "In Settings > Wi-Fi, connect to your friend's hotspot, then come back here. Their game appears on the right.";
-            });
-
-            var il = Txt(left.transform, "CAN'T SEE THE GAME?  Type the host's ROOM CODE:", 22, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleLeft);
-            Place(il.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -470f), new Vector2(780f, 36f), new Vector2(0f, 0.5f));
-            ipField = Field(left.transform, "e.g. K7QD", new Vector2(0.5f, 1f), new Vector2(-130f, -528f), new Vector2(520f, 76f), PlayerPrefs.GetString("aronex_lastcode", ""));
-            ipField.characterLimit = 15;
-            ipField.contentType = InputField.ContentType.Alphanumeric;
-            SmallBtn(left.transform, "JOIN", Palette.Cyan, new Vector2(0.5f, 1f), new Vector2(275f, -528f), new Vector2(230f, 76f), () =>
-            {
-                NetGame.I.SaveName(nameField.text);
-                if (NetGame.I.JoinIP(ipField.text)) PlayerPrefs.SetString("aronex_lastcode", ipField.text.Trim());
-            });
-            lobbyIP = Txt(left.transform, "", 22, Palette.Gold, TextAnchor.MiddleLeft, FontStyle.Normal);
-            Place(lobbyIP.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -596f), new Vector2(780f, 36f), new Vector2(0f, 0.5f));
-            lobbyStatus = Txt(left.transform, "", 23, Palette.Cyan, TextAnchor.UpperLeft, FontStyle.Normal);
-            Place(lobbyStatus.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -630f), new Vector2(780f, 130f), new Vector2(0f, 1f));
-
-            // Right: nearby rooms OR the current session.
-            browsePanel = Img(lobby.transform, "Browse", Palette.Panel).gameObject;
-            Place((RectTransform)browsePanel.transform, new Vector2(0.74f, 0.5f), new Vector2(0f, -40f), new Vector2(860f, 780f));
-            var bt = Txt(browsePanel.transform, "GAMES NEARBY", 40, Color.white);
-            Place(bt.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(800f, 60f));
-            roomList = NewRect("Rooms", browsePanel.transform);
-            Place(roomList, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(800f, 640f), new Vector2(0.5f, 1f));
-            emptyRooms = Txt(browsePanel.transform, "Searching...\nAsk a friend to tap HOST A GAME.", 28, new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleCenter, FontStyle.Normal);
-            Place(emptyRooms.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 200f));
-
-            sessionPanel = Img(lobby.transform, "Session", Palette.Panel).gameObject;
-            Place((RectTransform)sessionPanel.transform, new Vector2(0.74f, 0.5f), new Vector2(0f, -40f), new Vector2(860f, 780f));
-            sessionTitle = Txt(sessionPanel.transform, "", 36, Color.white);
-            Place(sessionTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(800f, 60f));
-            playersText = Txt(sessionPanel.transform, "", 32, Color.white, TextAnchor.UpperLeft);
-            playersText.lineSpacing = 1.25f;
-            playersText.fontSize = 28;
-            Place(playersText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -105f), new Vector2(760f, 300f), new Vector2(0.5f, 1f));
-            teamBtn = SmallBtn(sessionPanel.transform, "SWITCH TEAM", Palette.Cyan, new Vector2(0.5f, 0f), new Vector2(-195f, 320f), new Vector2(370f, 80f),
-                () => NetGame.I.SwitchTeam());
-            hostControls = NewRect("Host", sessionPanel.transform).gameObject;
-            Stretch((RectTransform)hostControls.transform);
-            modeBtn = SmallBtn(hostControls.transform, "MODE: FREE FOR ALL", Palette.Magenta, new Vector2(0.5f, 0f), new Vector2(-195f, 220f), new Vector2(370f, 84f),
-                () => NetGame.I.HostSetTeams(!NetGame.I.Teams));
-            killsBtn = SmallBtn(hostControls.transform, "KILLS TO WIN: 15", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(195f, 220f), new Vector2(370f, 84f),
-                () => NetGame.I.HostCycleKillLimit());
-            balanceBtn = SmallBtn(hostControls.transform, "BALANCE TEAMS", Palette.Gold, new Vector2(0.5f, 0f), new Vector2(195f, 320f), new Vector2(370f, 80f),
-                () => NetGame.I.HostBalance());
-            startBtn = SmallBtn(hostControls.transform, "START MATCH", Palette.Lime, new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(760f, 96f),
-                () => NetGame.I.HostStartSetup());
-            waitText = Txt(sessionPanel.transform, "Waiting for the host to start...", 30, new Color(1f, 1f, 1f, 0.6f));
-            Place(waitText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 170f), new Vector2(760f, 60f));
-
-            SmallBtn(lobby.transform, "BACK", new Color(0.7f, 0.7f, 0.75f), new Vector2(0.27f, 0f), new Vector2(-200f, 55f), new Vector2(340f, 84f), () =>
-            {
-                NetGame.I.Leave();
-                NetGame.I.StopBrowsing();
-                GameManager.I.GoToMenu();
-            });
-            leaveRoomBtn = SmallBtn(lobby.transform, "LEAVE ROOM", Palette.Red, new Vector2(0.27f, 0f), new Vector2(200f, 55f), new Vector2(340f, 84f), () =>
-            {
-                NetGame.I.Leave();
-                NetGame.I.StartBrowsing();
-            });
-        }
+        // BuildLobby: see UILobbyLook.cs
 
         public void ShowLobby()
         {
@@ -136,8 +41,10 @@ namespace Aronex
             bool inS = ng.InSession || (ng.Players.Count == 0 && ng.MyId == 255 && ng.Status.StartsWith("Joining"));
             browsePanel.SetActive(!ng.InSession);
             sessionPanel.SetActive(ng.InSession);
+            if (hostCard != null) { hostCard.SetActive(!ng.InSession); sideCards.SetActive(!ng.InSession); }
             lobbyStatus.text = ng.Status;
-            lobbyIP.text = ng.InSession && ng.IsHost ? "Your room code: " + ng.RoomCode : "";
+            lobbyIP.text = ng.InSession && ng.IsHost ? "Room code " + ng.RoomCode : "";
+            if (radarArt != null && radarArt.gameObject.activeInHierarchy) radarArt.rectTransform.localEulerAngles = new Vector3(0f, 0f, -Time.unscaledTime * 120f);
             if (leaveRoomBtn != null && leaveRoomBtn.gameObject.activeSelf != ng.InSession) leaveRoomBtn.gameObject.SetActive(ng.InSession);
 
             if (!ng.InSession)
@@ -148,32 +55,18 @@ namespace Aronex
                     roomsRefresh = 0.7f;
                     roomsShown = ng.Rooms.Count;
                     for (int i = roomList.childCount - 1; i >= 0; i--) Destroy(roomList.GetChild(i).gameObject);
-                    for (int i = 0; i < ng.Rooms.Count && i < 5; i++)
-                    {
-                        var room = ng.Rooms[i];
-                        var row = Img(roomList, "Room", new Color(1f, 1f, 1f, 0.06f));
-                        Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -i * 124f), new Vector2(800f, 110f), new Vector2(0.5f, 1f));
-                        var t = Txt(row.transform, room.name + "'s game\n<size=22><color=#AAAAAA>" + room.count + " player" + (room.count == 1 ? "" : "s") + (room.open ? "  -  waiting" : "  -  IN A MATCH") + "</color></size>",
-                            32, Color.white, TextAnchor.MiddleLeft);
-                        Place(t.rectTransform, new Vector2(0f, 0.5f), new Vector2(30f, 0f), new Vector2(520f, 100f), new Vector2(0f, 0.5f));
-                        var ep = room.ep;
-                        var b = SmallBtn(row.transform, "JOIN", Palette.Cyan, new Vector2(1f, 0.5f), new Vector2(-120f, 0f), new Vector2(200f, 80f), () =>
-                        {
-                            NetGame.I.SaveName(nameField.text);
-                            NetGame.I.Join(ep);
-                        });
-                        b.interactable = room.open;
-                    }
+                    for (int i = 0; i < ng.Rooms.Count && i < 4; i++) RoomRow(i, ng.Rooms[i]);
+                    if (radarArt != null) radarArt.gameObject.SetActive(ng.Rooms.Count == 0);
                     emptyRooms.gameObject.SetActive(ng.Rooms.Count == 0);
                 }
                 return;
             }
 
-            sessionTitle.text = ng.IsHost ? "YOUR ROOM   <size=26><color=#FFCC33>CODE " + ng.RoomCode + "</color></size>" : "ROOM";
+            sessionTitle.text = ng.IsHost ? "Your room  <color=#FFB81C>code " + ng.RoomCode + "</color>" : "Room";
             var sb = new StringBuilder();
             foreach (var p in ng.Players.Values)
             {
-                string col = ng.Teams ? (p.team == 0 ? "#00E5FF" : "#FF33BF") : "#FFFFFF";
+                string col = ng.Teams ? (p.team == 0 ? "#35C3E6" : "#F0338C") : "#FFFFFF";
                 if (ng.Teams) sb.Append("<size=20><color=").Append(col).Append(">").Append(p.team == 0 ? "BLUE " : "PINK ").Append("</color></size>");
                 sb.Append("<color=").Append(col).Append(">").Append(p.name).Append("</color>");
                 if (p.id == 0) sb.Append("  <size=22><color=#FFCC33>HOST</color></size>");
@@ -185,14 +78,14 @@ namespace Aronex
             if (teamBtn.gameObject.activeSelf != ng.Teams) teamBtn.gameObject.SetActive(ng.Teams);
             if (balanceBtn.gameObject.activeSelf != ng.Teams) balanceBtn.gameObject.SetActive(ng.Teams);
             if (ng.Teams && ng.Me != null)
-                SetLabel(teamBtn, "JOIN " + (ng.Me.team == 0 ? "PINK" : "BLUE") + " TEAM");
+                SetLabel(teamBtn, "Join " + (ng.Me.team == 0 ? "pink" : "blue") + " team");
             waitText.gameObject.SetActive(!ng.IsHost);
             if (ng.IsHost)
             {
-                SetLabel(modeBtn, "MODE: " + (ng.Teams ? "TEAMS" : "FREE FOR ALL"));
-                SetLabel(killsBtn, "KILLS TO WIN: " + ng.KillLimit);
+                SetLabel(modeBtn, "Mode: " + (ng.Teams ? "teams" : "free for all"));
+                SetLabel(killsBtn, "Kills to win: " + ng.KillLimit);
                 startBtn.interactable = ng.Players.Count >= 2 || Application.isEditor;
-                SetLabel(startBtn, ng.Players.Count >= 2 ? "START MATCH" : "WAITING FOR PLAYERS...");
+                SetLabel(startBtn, ng.Players.Count >= 2 ? "Start match" : "Waiting for players...");
             }
         }
 

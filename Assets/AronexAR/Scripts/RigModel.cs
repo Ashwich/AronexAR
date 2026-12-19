@@ -326,7 +326,7 @@ namespace Aronex
 
         public static Material Get(string tex, GunSkin skin = null, bool cut = false)
         {
-            bool skinned = skin != null && skin.id != "standard" && tex != "arms";
+            bool skinned = skin != null && skin.id != "standard" && skin.model == null && tex != "arms";
             string key = tex + (skinned ? "|" + skin.id : "") + (cut ? "|cut" : "");
             if (cache.TryGetValue(key, out var m) && m != null) return m;
             var src = Resources.Load<Material>(cut ? "AronexMaterials/PBRCut" : "AronexMaterials/PBR");

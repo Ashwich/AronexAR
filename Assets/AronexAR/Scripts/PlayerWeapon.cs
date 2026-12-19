@@ -157,8 +157,11 @@ namespace Aronex
             LoadModel(Def);
         }
 
+        string modelId;
+
         public void ApplySkin(GunSkin s)
         {
+            if (Def != null && Progression.ModelFor(Def.id, s) != modelId && act == Act.None) { LoadModel(Def); if (Progression.ModelFor(Def.id, s) == modelId) return; }
             Skin = s;
             if (model != null) ApplyMaterials(model.gameObject, s);
         }
@@ -166,7 +169,8 @@ namespace Aronex
         /// <summary>A gun without hands, for the armory, menu and card pictures.</summary>
         public static GameObject MakeGun(string id, Transform parent, GunSkin skin, Attachments.Loadout fitted = null)
         {
-            var m = RigModel.Create(id, parent, "Gun_" + id);
+            string mid = Progression.ModelFor(id, skin);
+            var m = RigModel.Create(mid, parent, "Gun_" + mid);
             if (m == null) return null;
             var round = m.Part("Round");            // loose rounds only exist while reloading
             if (round != null) DestroyImmediate(round.gameObject);
@@ -406,7 +410,8 @@ namespace Aronex
         {
             Skin = Progression.EquippedFor(w.id);
             if (model != null) Destroy(model.gameObject);
-            rig = RigModel.Create(w.id, pivot, "Gun_" + w.id);
+            modelId = Progression.ModelFor(w.id, Skin);
+            rig = RigModel.Create(modelId, pivot, "Gun_" + modelId);
             if (rig == null) { model = null; return; }
             rig.AddArms();
             model = rig.transform;
@@ -594,6 +599,11 @@ namespace Aronex
             bool show = Visible && Alive && (playing || gm.State == GameState.Scanning);
             if (pivot.gameObject.activeSelf != show) pivot.gameObject.SetActive(show);
             float dt = Time.deltaTime;
+            if (Def.special == Special.Rocket && rig != null)
+            {
+                var head = rig.Part("Mag");     // the warhead sits in the tube only while loaded
+                if (head != null) { bool on = Ammo > 0 || act == Act.Reload; if (head.gameObject.activeSelf != on) head.gameObject.SetActive(on); }
+            }
 
             DesktopInput(playing);
             if (!playing || !Alive) { FireHeld = false; firePressed = false; adsTarget = false; CancelGrenade(); }
@@ -705,11 +715,19 @@ namespace Aronex
                     if (Vector3.Angle(aim, to) < tol) personShotTarget = t;
                 }
             }
-            for (int p = 0; p < w.pellets; p++)
+            if (w.special == Special.Rocket && personShotTarget == null)
+                Rocket.Launch(start + aim * 0.3f, aim, w.damage);   // a real person on screen takes the hit straight away
+            else
+                for (int p = 0; p < w.pellets; p++)
+                {
+                    Vector2 r = Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
+                    Vector3 dir = (aim + ct.right * r.x + ct.up * r.y).normalized;
+                    ShootRay(new Ray(ct.position, dir), w, start, ref anyHit, ref anyStrong, w.special == Special.None && (p == 0 || p % 2 == 0));
+                }
+            if (w.special == Special.Flame)
             {
-                Vector2 r = Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
-                Vector3 dir = (aim + ct.right * r.x + ct.up * r.y).normalized;
-                ShootRay(new Ray(ct.position, dir), w, start, ref anyHit, ref anyStrong, p == 0 || p % 2 == 0);
+                VFX.Burst(start, new Color(1f, 0.5f, 0.12f), 7, 7.5f, 0.22f, 0.42f, -0.6f, true, false, 0.03f, aim, 9f);
+                VFX.Burst(start, new Color(1f, 0.85f, 0.35f), 3, 5f, 0.12f, 0.25f, -0.3f, true, false, 0.02f, aim, 5f);
             }
             if (anyHit)
             {
@@ -727,7 +745,7 @@ namespace Aronex
             kickPitch += k * Random.Range(0.85f, 1.15f);
             kickYaw += Random.Range(-0.35f, 0.35f) * k;
             flashT = 0.045f;
-            flash1.SetActive(!quiet); flash2.SetActive(!quiet);
+            flash1.SetActive(!quiet && w.special != Special.Flame); flash2.SetActive(!quiet && w.special != Special.Flame);
             flash1.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
             flash1.transform.localScale = Vector3.one * Random.Range(0.09f, 0.14f) * (w.pellets > 1 ? 1.6f : 1f);
             flashLight.transform.position = ct.position + ct.forward * 0.4f + ct.right * 0.08f;
@@ -735,7 +753,7 @@ namespace Aronex
             UIManager.I.CrosshairKick(w.kick);
             if (slide != null) slideBack = 1f;
             cylTarget += 60f;   // revolvers turn to the next round
-            if (cylinder == null && (w.mode == FireMode.Semi || w.mode == FireMode.Auto)) EjectCasing("Casing", 1f);
+            if (cylinder == null && w.special == Special.None && (w.mode == FireMode.Semi || w.mode == FireMode.Auto)) EjectCasing("Casing", 1f);
             if (w.mode == FireMode.Pump && Ammo > 0) { racked = false; Begin(Act.Pump, "pump"); }
             if (w.mode == FireMode.Bolt && Ammo > 0) { racked = false; Begin(Act.Bolt, "bolt"); }
             if (Ammo == 0 && Reserve > 0) Invoke(nameof(AutoReload), 0.35f);

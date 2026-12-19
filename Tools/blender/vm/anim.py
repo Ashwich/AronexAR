@@ -131,7 +131,7 @@ def source_clip(g, frames, Ls, Rs, partmap, dur, ev, gains=1.0):
 
 
 def clips(g):
-    lib, A, s, gid = g.lib, g.lib.arms, g.s, g.gid
+    lib, A, s, gid = g.lib, g.lib.arms, g.s, g.s.get("style", g.gid)
     C = {}
     L0 = g.L
     C["idle"] = g.clip(0.1, [(0, L0, None)], {})

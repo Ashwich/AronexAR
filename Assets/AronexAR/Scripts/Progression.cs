@@ -14,6 +14,7 @@ namespace Aronex
         public SkinPattern pattern = SkinPattern.Solid;
         public Color c2, c3;          // extra pattern colours
         public int price;             // coins to unlock early (0 = only by level)
+        public string model, gun;     // a different model for one gun (e.g. the tuned AK-74); null = paint for every gun
 
         public GunSkin(string id, string name, int unlockLevel, Color body, Color accent, Color beam, float beamWidth, float pitch)
         {
@@ -51,6 +52,8 @@ namespace Aronex
                 { pattern = SkinPattern.Carbon, c2 = C(0.2f, 0.2f, 0.22f), c3 = C(0.05f, 0.05f, 0.06f), price = 100 },
             new GunSkin("gold",     "Gold Elite",     25, C(1f, 0.8f, 0.3f),      C(1f, 0.95f, 0.7f), C(1f, 0.82f, 0.25f), 0.026f, 1.15f) { price = 180 },
             new GunSkin("dragon",   "Cyber Dragon",   40, C(0.62f, 0.12f, 0.08f), C(1f, 0.5f, 0.1f), C(1f, 0.35f, 0.08f), 0.04f, 0.75f) { price = 300 },
+            // Model skins: a different build of one gun.
+            new GunSkin("ak74_tuned", "AK-74 Tuned", 8, C(0.12f, 0.122f, 0.13f), C(0.3f, 0.8f, 1f), C(0.85f, 0.95f, 1f), 0.018f, 1f) { price = 90, model = "ak74t", gun = "ak74" },
         };
 
         const string KLevel = "aronex_level", KXP = "aronex_xp", KSkin = "aronex_skin";
@@ -104,12 +107,18 @@ namespace Aronex
         public static GunSkin EquippedFor(string gunId)
         {
             var s = Get(PlayerPrefs.GetString("aronex_skin_" + gunId, PlayerPrefs.GetString(KSkin, "standard")));
-            return IsUnlocked(s) ? s : Skins[0];
+            return IsUnlocked(s) && Fits(s, gunId) ? s : Skins[0];
         }
+
+        /// <summary>Paint skins fit every gun; a model skin only the gun it was made for.</summary>
+        public static bool Fits(GunSkin s, string gunId) => s.gun == null || s.gun == gunId;
+
+        /// <summary>The model a gun is built from with this skin.</summary>
+        public static string ModelFor(string gunId, GunSkin s) => s != null && s.model != null && Fits(s, gunId) ? s.model : gunId;
 
         public static void EquipFor(string gunId, GunSkin s)
         {
-            if (!IsUnlocked(s)) return;
+            if (!IsUnlocked(s) || !Fits(s, gunId)) return;
             PlayerPrefs.SetString("aronex_skin_" + gunId, s.id);
             PlayerPrefs.Save();
         }

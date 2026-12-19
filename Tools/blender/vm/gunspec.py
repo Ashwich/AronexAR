@@ -76,6 +76,9 @@ def tri_pick(m, f):
 
 def _parts(g):
     """-> {part: mesh}. 'Stock' is left out of first person (it sits behind the eye)."""
+    import gunspec3
+    if g in gunspec3.GUNS:
+        return {k: v for k, v in gunspec3.parts(g).items() if v is not None and len(v["tri"])}, {}
     ms, e = raw(g)
     by = {m["name"]: m for m in ms}
     if g == "m4":
@@ -211,3 +214,7 @@ SPEC = {
     "kr": dict(kind="pistol", trig=(0, 0.000, -0.088), grip=14, hip=(-0.075, -0.340, 0.040), ads=(0, -0.40, 0.030), muzzle=(0, 0.192, -0.010), eject=(0.02, 0.0, -0.02), hinge=(-0.004, 0.02, -0.058)),
     "ch": dict(kind="pistol", trig=(0, -0.040, -0.078), grip=12, hip=(-0.075, -0.380, 0.052), ads=(0, -0.44, 0.030), muzzle=(0, 0.192, -0.010), eject=(0.02, -0.03, -0.01), hinge=(-0.004, -0.03, -0.046)),
 }
+
+
+import gunspec3 as _g3
+SPEC.update(_g3.SPEC); MOUNTS.update(_g3.MOUNTS)

@@ -95,12 +95,16 @@ def cyl_round(gid):
     return gunspec.join(ms)
 
 
-HIPYAW = dict(p9=-5, kr=-5, ch=-5, de=-5, n9=-5)
+HIPYAW = dict(p9=-5, kr=-5, ch=-5, de=-5, n9=-5, tent=-5, leo=-5, sea=-5, apo=-5)
 
 
 def build(gid):
     P, e = gunspec.parts(gid); P = {k: v for k, v in P.items() if v is not None and len(v["tri"])}
-    if gid in ("b12", "kr", "ch"): P["Round"] = cyl_round(gid)
+    sty = SPEC[gid].get("style", gid)
+    if sty in ("b12", "kr", "ch"):
+        P["Round"] = cyl_round(sty)
+        if sty == "b12" and gid != "b12":     # the shell sits at this gun's loading port
+            P["Round"] = dict(P["Round"]); P["Round"]["p"] = P["Round"]["p"] + np.array(SPEC[gid]["port"]) - np.array(SPEC["b12"]["port"])
     g = anim.Gun(lib, gid, make_dist({k: v for k, v in P.items() if k != "Round"}))
     return P, g, anim.clips(g)
 
