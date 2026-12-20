@@ -182,9 +182,9 @@ namespace Aronex
                 yield return Wait(1.2f);
                 Shot("02a_armory_" + gid);
             }
-            float sp = UIManager.I.ArmoryStripPosForTest;
-            log.AppendLine("[armory] strip position after picking guns: " + sp.ToString("0.00"));
-            if (sp < 0.3f) { errors++; log.AppendLine("[armory] ERROR the card strip jumped back to the start"); }
+            float stripPos = UIManager.I.ArmoryStripPosForTest;
+            log.AppendLine("[armory] strip position after picking guns: " + stripPos.ToString("0.00"));
+            if (stripPos < 0.3f) { errors++; log.AppendLine("[armory] ERROR the card strip jumped back to the start"); }
             UIManager.I.ArmoryTab(1);
             yield return Wait(0.6f);
             Shot("02b_upgrades");
