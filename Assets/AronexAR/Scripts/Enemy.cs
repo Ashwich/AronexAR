@@ -16,7 +16,7 @@ namespace Aronex
         public float AmmoChance = 0.15f;
 
         // ---- real-world distance awareness ----
-        /// <summary>Where it appeared. Drones patrol around it; everything is measured in real metres.</summary>
+        /// <summary>Where it appeared; everything is measured in real metres.</summary>
         public Vector3 Home;
         /// <summary>Beyond this distance the enemy can no longer track the player.</summary>
         public float TrackRange = 14f;

@@ -77,7 +77,7 @@ namespace Aronex
             return ps;
         }
 
-        /// <summary>A continuous emitter attached to a moving object (e.g. a burning drone).</summary>
+        /// <summary>A continuous emitter attached to a moving object (e.g. something burning).</summary>
         public static ParticleSystem Trail(Transform follow, Color color, float rate, float size, float life, bool additive)
         {
             var go = new GameObject("Trail");
@@ -213,12 +213,6 @@ namespace Aronex
             ps.Play();
             Object.Destroy(go, duration + 4.5f * Mathf.Sqrt(scale));
             return ps;
-        }
-
-        /// <summary>Glowing embers that drift upward (burning wreck).</summary>
-        public static void Embers(Vector3 pos, float scale = 1f)
-        {
-            Burst(pos, Palette.Orange, Mathf.RoundToInt(24 * scale), 1.4f * scale, 0.025f, 1.4f, gravity: -0.12f, radius: 0.15f * scale, dir: Vector3.up, coneAngle: 50f);
         }
 
         /// <summary>Expanding ring on the floor (grenade blast).</summary>

@@ -39,11 +39,18 @@ namespace Aronex
             previewDef = Economy.Equipped;
             previewSkin = null;
             armoryTab = 0;
+            stripTab = -1;   // the card strip starts from the left when the armory opens
             SetPreview(true);
             RefreshArmory();
         }
 
         /// <summary>0 guns, 1 upgrades, 2 skins, 3 attachments.</summary>
+        /// <summary>Play-test: look at a gun in the armory as if its card was tapped.</summary>
+        public void ArmoryPreviewForTest(string id) { previewDef = Weapons.Get(id); previewSkin = null; RefreshArmory(); }
+
+        public float ArmoryStripPosForTest => strip != null ? strip.horizontalNormalizedPosition : -1f;
+        public void ArmoryStripScrollForTest(float v) { if (strip != null) strip.horizontalNormalizedPosition = v; }
+
         public void ArmoryTab(int t) { armoryTab = t; previewSkin = null; previewAtt = null; previewBare = false; RefreshArmory(); }
 
         /// <summary>Attachments shown on the preview gun: what is fitted, with the one being looked at swapped in.</summary>
@@ -100,11 +107,29 @@ namespace Aronex
             var b = rs[0].bounds;
             foreach (var r in rs) b.Encapsulate(r.bounds);
             previewModel.transform.position -= b.center - PreviewPos;
-            float len = Mathf.Max(b.size.x, b.size.y, b.size.z);
-            previewCam.transform.position = PreviewPos + new Vector3(0f, len * 0.05f, -len * 1.6f);
-            previewCam.transform.LookAt(PreviewPos);
+            // side-on (pivot turned 90 degrees): the gun's length is across the picture, its height up the picture
+            previewSize = b.size;
             previewPivot.rotation = Quaternion.Euler(0f, 90f, 0f);
             spin = 0f;
+            FramePreview();
+        }
+
+        Vector3 previewSize;
+
+        /// <summary>Moves the preview camera back until the whole gun fits the visible part of the preview box
+        /// (the box is wider than the picture, so only a band of it shows), with a margin for the slow turn.</summary>
+        void FramePreview()
+        {
+            if (previewCam == null || previewSize == Vector3.zero) return;
+            var sz = previewImg.rectTransform.sizeDelta;
+            float rtAspect = (float)previewRT.width / previewRT.height;
+            float tanV = Mathf.Tan(previewCam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float tanH = tanV * rtAspect;
+            float tanVis = tanV * Mathf.Clamp01(rtAspect / Mathf.Max(0.1f, sz.x / sz.y));   // the band that shows
+            float len = Mathf.Max(previewSize.z, previewSize.x * 0.6f), hgt = previewSize.y, dep = Mathf.Min(previewSize.x, previewSize.z);
+            float d = Mathf.Max(len * 0.5f * 1.12f / tanH, hgt * 0.5f * 1.12f / tanVis) + dep * 0.5f;
+            previewCam.transform.position = PreviewPos + new Vector3(0f, 0f, -d);
+            previewCam.transform.LookAt(PreviewPos);
         }
 
         float spin;

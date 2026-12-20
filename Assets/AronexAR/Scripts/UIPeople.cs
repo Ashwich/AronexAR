@@ -16,7 +16,6 @@ namespace Aronex
         RectTransform peopleRoot, pTag, pTagFill, dmgDir, edgeArrow;
         Image pTagFillImg, dmgDirImg, edgeArrowImg;
         Text pTagName, keepText, shieldText;
-        Image[] boneImgs;
         float flashT, flashDur = 0.3f, dmgDirT, shieldUntil, lostSince, pShownHp = 100f;
         Color flashCol = Color.red;
         Vector2 pTagPos;
@@ -26,14 +25,6 @@ namespace Aronex
             peopleRoot = NewRect("People", hud.transform);
             Stretch(peopleRoot);
             peopleRoot.SetAsFirstSibling();   // under the crosshair and buttons
-
-            boneImgs = new Image[PeopleTracker.Bones.GetLength(0) + 1];
-            for (int i = 0; i < boneImgs.Length; i++)
-            {
-                var b = Img(peopleRoot, "Bone" + i, Color.clear);
-                if (i == boneImgs.Length - 1) b.sprite = ring;   // head
-                boneImgs[i] = b;
-            }
 
             pTag = NewRect("PersonTag", peopleRoot);
             Place(pTag, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(260f, 70f), new Vector2(0.5f, 0f));
@@ -45,6 +36,7 @@ namespace Aronex
             pTagFillImg = Img(bg.transform, "Fill", Palette.Lime);
             pTagFill = pTagFillImg.rectTransform;
             SetFill(pTagFill, 1f);
+            bg.gameObject.SetActive(false);   // other players' health is not shown
             pTag.gameObject.SetActive(false);
 
             dmgDir = NewRect("DamageFrom", hud.transform);
@@ -184,38 +176,7 @@ namespace Aronex
                 pTagFillImg.color = f > 0.5f ? Palette.Lime : f > 0.25f ? Palette.Gold : Palette.Red;
             }
 
-            // Hit flash / break-up along the body
             flashT = Mathf.Max(0f, flashT - dt);
-            float fa = body != null && flashT > 0f ? flashT / flashDur : 0f;
-            int nb = PeopleTracker.Bones.GetLength(0);
-            for (int i = 0; i < boneImgs.Length; i++)
-            {
-                var img = boneImgs[i];
-                bool on = fa > 0f;
-                if (img.gameObject.activeSelf != on) img.gameObject.SetActive(on);
-                if (!on) continue;
-                var rt = img.rectTransform;
-                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                if (i < nb)
-                {
-                    int a = PeopleTracker.Bones[i, 0], c = PeopleTracker.Bones[i, 1];
-                    Vector2 pa = ToHud(body.pt[a]), pc = ToHud(body.pt[c]);
-                    Vector2 d = pc - pa;
-                    rt.anchoredPosition = (pa + pc) * 0.5f;
-                    rt.sizeDelta = new Vector2(d.magnitude + 30f, 30f + 22f * fa);
-                    rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-                    img.sprite = softRect;
-                }
-                else
-                {
-                    Vector2 h = ToHud(PeopleTracker.HeadCentre(body));
-                    float L = (ToHud(body.pt[PeopleTracker.LShoulder]) - ToHud(body.pt[PeopleTracker.LHip])).magnitude;
-                    rt.anchoredPosition = h;
-                    rt.sizeDelta = Vector2.one * Mathf.Max(40f, 0.7f * L);
-                    rt.localRotation = Quaternion.identity;
-                }
-                img.color = new Color(flashCol.r, flashCol.g, flashCol.b, 0.55f * fa);
-            }
 
             // Red arc toward whoever shot us
             dmgDirT = Mathf.Max(0f, dmgDirT - dt);

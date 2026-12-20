@@ -24,6 +24,7 @@ namespace Aronex
             public readonly Vector2[] pt = new Vector2[33];
             public readonly float[] vis = new float[33];
             public float score, time;
+            public Quaternion camRot = Quaternion.identity;   // camera turn when the picture was taken
         }
 
         // BlazePose point numbers
@@ -60,6 +61,32 @@ namespace Aronex
 
         /// <summary>The person seen in the last 0.45 s, or null.</summary>
         public Body Seen => shown != null && Time.time - shown.time < 0.45f ? shown : null;
+
+        /// <summary>For a shot: the latest body seen in the last second, moved to where it is on screen now
+        /// (the camera may have turned since that picture). Lets a shot count when tracking blinks for a moment.</summary>
+        public Body SeenForShot(Camera cam)
+        {
+            var b = body != null && (shown == null || body.time >= shown.time) ? body : shown;
+            if (b == null || Time.time - b.time > 1.0f || cam == null) return null;
+            var r = new Body { score = b.score, time = b.time, camRot = cam.transform.rotation };
+            Quaternion turn = cam.transform.rotation * Quaternion.Inverse(b.camRot);
+            for (int i = 0; i < 33; i++)
+            {
+                r.vis[i] = b.vis[i];
+                // direction of the point as seen then, turned back into today's view
+                Vector3 local = Quaternion.Inverse(cam.transform.rotation) * cam.ViewportPointToRay(new Vector3(b.pt[i].x, b.pt[i].y, 0f)).direction;
+                Vector3 world = b.camRot * local;
+                Vector3 v = cam.WorldToViewportPoint(cam.transform.position + world * 3f);
+                r.pt[i] = v.z > 0.05f ? new Vector2(v.x, v.y) : b.pt[i];
+            }
+            return r;
+        }
+
+        // Picture brightness tries: normal, lifted shadows (backlit / dim room), darkened (bright light).
+        static readonly float[] Gammas = { 1f, 0.5f, 1.7f };
+        int gammaIx;
+        Quaternion capRot = Quaternion.identity;
+        void NextGamma() { gammaIx = (gammaIx + 1) % Gammas.Length; }
 
         const int DetSize = 224, LmSize = 256, Anchors = 2254;
         Worker det, lm;
@@ -143,7 +170,7 @@ namespace Aronex
                 {
                     step = 0;
                     DbgStage = "detector read";
-                    if (!ReadDetector()) { haveTrack = false; body = null; return; }
+                    if (!ReadDetector()) { haveTrack = false; body = null; NextGamma(); return; }
                     StartBody();
                     return;
                 }
@@ -189,10 +216,11 @@ namespace Aronex
                 frame = new RenderTexture(fw, fh, 0, RenderTextureFormat.ARGB32);
                 haveTrack = false;
             }
-            if (TestImage != null) { Graphics.Blit(TestImage, frame); return true; }
+            if (TestImage != null) { Graphics.Blit(TestImage, frame); if (ARRig.I != null && ARRig.I.Cam != null) capRot = ARRig.I.Cam.transform.rotation; return true; }
             var bg = ARRig.I != null && ARRig.I.Cam != null ? ARRig.I.Cam.GetComponent<ARCameraBackground>() : null;
             if (bg == null || bg.material == null || !bg.enabled) return false;
             Graphics.Blit(null, frame, bg.material);
+            capRot = ARRig.I.Cam.transform.rotation;
             return true;
         }
 
@@ -202,6 +230,7 @@ namespace Aronex
             affine.SetVector("_Ax", ax);
             affine.SetVector("_Ay", ay);
             affine.SetVector("_Size", new Vector4(frame.width, frame.height, rt.width, 0f));
+            affine.SetFloat("_Gamma", Gammas[gammaIx]);
             Graphics.Blit(frame, rt, affine);
             TextureConverter.ToTensor(rt, tensor, new TextureTransform().SetTensorLayout(TensorLayout.NHWC));
         }
@@ -231,7 +260,7 @@ namespace Aronex
             for (int i = 0; i < Anchors; i++)
             {
                 float sc = 1f / (1f + Mathf.Exp(-Mathf.Clamp(scores[i], -80f, 80f)));
-                if (sc < 0.55f) continue;
+                if (sc < 0.45f) continue;
                 if (sc > bs) { bs = sc; best = i; }
                 // body circle: centred on the hips, reaching to above the head
                 float hx = anchors[i, 0] * DetSize + boxes[i * 12 + 4], hy = anchors[i, 1] * DetSize + boxes[i * 12 + 5];
@@ -296,10 +325,10 @@ namespace Aronex
                 if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
             }
             DbgFlag = flag;
-            if (flag < 0.5f) { haveTrack = false; body = null; return; }
+            if (flag < 0.4f) { haveTrack = false; body = null; NextGamma(); return; }
 
             float W = frame.width, H = frame.height;
-            var nb = new Body { score = flag, time = Time.time };
+            var nb = new Body { score = flag, time = Time.time, camRot = capRot };
             Vector2 P(int i) => new Vector2(ax.x * v[i * 5] + ax.y * v[i * 5 + 1] + ax.z, ay.x * v[i * 5] + ay.y * v[i * 5 + 1] + ay.z);
             for (int i = 0; i < 33; i++)
             {

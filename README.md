@@ -2,9 +2,8 @@
 
 AR laser-combat game for Android (ARCore) and iOS (ARKit), built with Unity 6 + AR Foundation.
 
-**Phase 1 (this build):** solo modes
-- **Zombie Survival:** endless waves. Zombies climb out of glowing floor portals, shamble or sprint at you, and lunge. Walkers, Runners (wave 2+) and armoured Brutes (wave 3+). Headshots deal double damage.
-- **Drone Assault:** 10 waves. Drones strafe around you, charge their eye and fire plasma orbs. You can shoot the orbs down for bonus points. Destroyed drones crash and explode.
+**Two modes:** Zombie Survival (solo) and Multiplayer laser tag (Wi-Fi / hotspot)
+- **Zombie Survival:** endless waves. Zombies climb out of glowing floor portals, shamble or sprint at you, and lunge. Walkers, Runners (wave 2+) and armoured Brutes (wave 3+); every 3rd wave ends with a boss (The Silverback, Gorethax, Patient Zero). Headshots deal double damage.
 - **Progression:** XP, levels 1–50, six gun skins (Standard, Neon Pulse, Plasma Core, Toxic, Gold Elite, Cyber Dragon), saved on the device.
 - **Feel:** glowing beams, muzzle flash, sparks, explosions, damage numbers, hit markers, combo multiplier, screen shake, red damage vignette, vibration, synthesized sound effects.
 
@@ -50,7 +49,7 @@ Open `Assets/Scenes/Main.unity` and press **Play**. With no AR device, the game 
 Set the Game view to a landscape resolution such as 1920x1080.
 
 **Automated check:** `Unity -batchmode -projectPath E:/AronexAR -executeMethod AronexEditor.AronexSmoke.Run -aronexSmoke`
-plays through every screen, gun, grenade, lobby and drone wave, and saves screenshots plus `report.txt` to `Logs/smoke/`.
+plays through every screen, gun, grenade and lobby, and saves screenshots plus `report.txt` to `Logs/smoke/`.
 
 ### On the phone
 - Landscape only. All combat is on PUBG-style buttons: **FIRE** (right, plus an optional left one), **AIM**, **RELOAD**, **GRENADE** (hold to see the arc and landing ring, release to throw, drag off the button to cancel), **SWAP**.
@@ -60,24 +59,23 @@ plays through every screen, gun, grenade, lobby and drone wave, and saves screen
 ### Distance: running away works
 Everything is measured in real metres as you walk.
 - **Zombies** move at real walking speeds: walkers 0.5–1.0 m/s, brutes 0.45 m/s, runners sprint 1.8–2.3 m/s for about 4 s and then tire to a walk. You can out-walk walkers and out-jog runners.
-- Each type can only track you up to a range: walkers 14 m, runners 20 m, brutes 11 m, drones 20 m. Past that they **lose you**. They search where they last saw you for about 6 s, then sink back into the ground (drones fly off).
+- Each type can only track you up to a range: walkers 14 m, runners 20 m, brutes 11 m. Past that they **lose you**. They search where they last saw you for about 6 s, then sink back into the ground.
   - Enemies that gave up come back later (6–10 s), so the wave still has to be cleared.
   - Shooting a lost enemy gives your position away.
-- **Drones** patrol an 18 m zone around where they appeared. They hold position 3.5–5.5 m away on their own side (they no longer jump in front of you). They fly at most 2.8 m/s and only shoot within 9 m.
 - **Radar** (bottom-left, heading-up, 20 m range):
-  - red = zombies, orange = drones, grey = enemies that lost you, gold = ammo, small yellow = coins;
+  - red = zombies, grey = enemies that lost you, gold = ammo, small yellow = coins;
   - above it: `NEAREST 4.2 m · 2 TRACKING YOU` or `THEY LOST YOU`.
 
 ### Limited ammo
 - The HUD shows **magazine / spare rounds**. Every gun starts with 3 spare magazines and can carry 6.
 - Reloading uses up spares. At 0 / 0 you switch to your other gun automatically, then it's "NO AMMO".
 - **Ammo crates** drop about every 40 s, 5–12 m away (4–7 m, and quicker, when you're nearly out). Each crate has a tall yellow light, a radar marker and an on-screen arrow with its distance. Walk within 1.2 m to grab 2 magazines per gun.
-- Enemies sometimes drop a small ammo box: walkers 15%, runners 12%, drones 25%, brutes 50%.
+- Enemies sometimes drop a small ammo box: walkers 15%, runners 12%, brutes 50%.
 - In multiplayer you respawn with full ammo.
 
 ### Coins and guns
-Coins drop rarely: walkers 12%, runners 15%, brutes 60% (up to 2), drones 30%. Walk over a coin or shoot it.
-Bonus coins: +1 every 3rd zombie wave, +3 for beating Drone Assault, multiplayer up to 5 + 2 for a win.
+Coins drop rarely: walkers 12%, runners 15%, brutes 60% (up to 2). Walk over a coin or shoot it.
+Bonus coins: +1 every 3rd zombie wave, multiplayer up to 5 + 2 for a win.
 
 | Gun | Type | Price |
 |---|---|---|
@@ -122,17 +120,11 @@ See **[IOS_TESTFLIGHT.md](IOS_TESTFLIGHT.md)**: GitHub Actions (cloud Mac) build
 It needs an Apple Developer account. **Aronex > Build iOS (Xcode project)** exports the Xcode project locally.
 
 ## App icon and intro
-- `Tools/blender/make_icon.py` renders the icon (neon reticle "A"): `Assets/AronexAR/Icons`. The setup applies it to Android (including adaptive layers) and iOS.
+- The icon (the Aronex "A" mark) is in `Assets/AronexAR/Icons`. The setup applies it to Android (including adaptive layers) and iOS.
 - The game starts with its own ~3 s animated intro (tap to skip); the Unity splash is off.
 
 ## Zombies
-`Tools/blender/make_zombie.py` builds the zombie body:
-- one smooth mesh per joint (legs, torso, head, arms);
-- sculpted face (sunken eyes, open jaw, broken teeth);
-- torn clothes and exposed ribs;
-- blood, rot and bruises painted as vertex colours, shown by the `Aronex/ZombieVC` shader.
-
-Re-run it with the same command style as the guns, output to `Assets/AronexAR/Resources/Zombies`.
+Zombie models are rigged and animated by `Tools/blender/vm/zombies.py` and exported with `vm/export.py` to `Resources/Rigs`.
 
 ## Project layout
 
@@ -151,8 +143,6 @@ Assets/AronexAR/Scripts/
   PlayerHealth.cs    damage, regeneration, vibration
   Enemy.cs           shared enemy logic (HP, hit flash, damage numbers)
   Zombie.cs          procedural zombie body, animation, AI, death physics
-  Drone.cs           procedural drone, flight AI, charge-and-fire, crash
-  Projectile.cs      drone plasma orbs
   Progression.cs     XP, levels, gun skins, best scores
   UIManager.cs       menu, scan screen, HUD, game over (landscape)
   UIControls.cs      on-screen combat buttons + layout editor
@@ -163,12 +153,11 @@ Assets/AronexAR/Scripts/
 Assets/AronexAR/Editor/AronexSetup.cs   one-click project setup + Android build
 Assets/AronexAR/Editor/AronexBuildHooks.cs  Wi-Fi/multicast permissions (Android), local-network text (iOS)
 Assets/AronexAR/Resources/Guns/*.fbx     gun, hand and prop models
-Tools/blender/make_guns.py              Blender script that generates those models
+Tools/blender/vm/                       Blender pipeline: guns, hands, reloads, zombies, textures -> Resources/Rigs, GunTex
 ```
 
 ### Regenerating the gun models
-Blender 4.5 is at `E:\Tools\blender-4.5.18-windows-x64`. Run:
-`blender -b --factory-startup -P Tools/blender/make_guns.py -- "E:/AronexAR/Assets/AronexAR/Resources/Guns" "E:/AronexAR/Tools/blender/previews"`
+Blender 4.5 is at `E:\Tools\blender-4.5.18-windows-x64`. Gun parts and hands: `vm/gunspec.py` and `vm/gunspec3.py`; animations `vm/anim.py`; export `vm/export.py`.
 
 ## Roadmap
 

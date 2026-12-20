@@ -10,8 +10,7 @@ namespace Aronex
     /// (raised horizontal planes); each gets an invisible collider on the Walls layer. Everything that moves or
     /// shoots asks this class first:
     ///  - player bullets stop at walls (they raycast the default layers, which include Walls);
-    ///  - drone shots hit walls instead of the player behind them;
-    ///  - zombies and drones slide along walls instead of walking through them, and lose sight of you
+    ///  - zombies slide along walls instead of walking through them, and lose sight of you
     ///    when a wall is between you, so hiding in another room works;
     ///  - enemies, ammo crates and coins never spawn behind a wall.
     /// In desktop test mode two virtual walls stand in the room so the same rules can be tested on a PC.
@@ -30,11 +29,6 @@ namespace Aronex
         static readonly List<ARRaycastHit> rayHits = new List<ARRaycastHit>();
         float refreshT;
         bool desktopWalls;
-
-        public static void Ensure()
-        {
-            if (I == null) new GameObject("World Geometry").AddComponent<World>();
-        }
 
         void Awake()
         {

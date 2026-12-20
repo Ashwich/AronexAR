@@ -244,7 +244,7 @@ namespace Aronex
                 }
                 Save("groan", d);
             }
-            // UI / drone beep.
+            // UI beep.
             {
                 float dur = 0.12f; var d = Buf(dur);
                 for (int i = 0; i < d.Length; i++)
@@ -253,17 +253,6 @@ namespace Aronex
                     d[i] = Mathf.Sin(TwoPi * 880f * t) * Mathf.Sin(Mathf.PI * k) * 0.4f;
                 }
                 Save("beep", d);
-            }
-            // Drone charge-up.
-            {
-                float dur = 0.65f; var d = Buf(dur); double ph = 0;
-                for (int i = 0; i < d.Length; i++)
-                {
-                    float k = i / (float)d.Length;
-                    ph += Mathf.Lerp(300f, 1500f, k * k) / SR;
-                    d[i] = Mathf.Sin((float)(ph * TwoPi)) * (0.15f + 0.3f * k) * (1f - Mathf.Pow(k, 8f));
-                }
-                Save("charge", d);
             }
             // Level up / wave clear arpeggio.
             {

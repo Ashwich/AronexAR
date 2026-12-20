@@ -276,7 +276,7 @@ namespace AronexEditor
             ConfigureIcons();
         }
 
-        /// <summary>App icon (Tools/blender/make_icon.py) for iOS and Android, including Android adaptive layers.</summary>
+        /// <summary>App icon (Icons/icon.png, the Aronex "A" mark) for iOS and Android, including Android adaptive layers.</summary>
         static void ConfigureIcons()
         {
             const string dir = "Assets/AronexAR/Icons/";

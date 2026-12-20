@@ -20,3 +20,5 @@ Tools/blender/prev2/
 *.p8
 *.ulf
 *.mobileprovision
+__pycache__/
+*.pyc

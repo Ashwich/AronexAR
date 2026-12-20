@@ -89,6 +89,9 @@ namespace Aronex
             var fill = Prim.Make(PrimitiveType.Quad, tag, Vector3.zero, new Vector3(0.3f, 0.022f, 1f), Mats.Glow(Palette.Lime, 1.2f));
             hpFill = fill.transform;
             hpFill.localPosition = new Vector3(0f, 0.04f, 0f);
+            // Other players' health is not shown (only the damage each bullet does).
+            bg.SetActive(false);
+            fill.SetActive(false);
         }
 
         public void SetPose(Vector3 phonePos, float yaw, float pitch)
@@ -130,8 +133,9 @@ namespace Aronex
             bool tagged = UIManager.I.TrackedId == data.id;
             body.enabled = alive;
             headCol.enabled = alive;
-            holo.gameObject.SetActive(alive && !tagged);
-            ring.gameObject.SetActive(alive && !tagged);
+            // No body shape or floor ring over the player: the real person is the target.
+            holo.gameObject.SetActive(false);
+            ring.gameObject.SetActive(false);
             tag.gameObject.SetActive(!tagged);
             color = NetGame.I.Teams ? NetGame.TeamColor(data.team) : Palette.Orange;
             nameText.color = alive ? color : new Color(0.6f, 0.6f, 0.6f, 0.7f);
@@ -142,6 +146,7 @@ namespace Aronex
         {
             if (!data.alive || NetGame.I.SameTeam(data)) return false;
             NetGame.I.ReportHit(data.id, dmg, head);
+            VFX.DamageNumber(point, dmg, head);
             VFX.Burst(point, color, 14, 2f, 0.035f, 0.35f, stretch: true, radius: 0.02f);
             return true;
         }

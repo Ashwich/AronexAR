@@ -126,20 +126,6 @@ namespace Aronex
 
         public void OpenCredits() => ShowCredits();
 
-        /// <summary>One settings row: name, help text and a button on the right. Returns the button's label.</summary>
-        Text SettingRow(string name, string help, ref float y, string button, System.Action onClick)
-        {
-            var row = Card(settingsScreen.transform, "Row_" + name, Palette.Cyan, 0.35f);
-            Place(row.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, y), new Vector2(1400f, 120f));
-            var n = Txt(row.transform, name, 36, Color.white, TextAnchor.MiddleLeft);
-            Place(n.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, 18f), new Vector2(800f, 48f), new Vector2(0f, 0.5f));
-            var h = Txt(row.transform, help, 22, Dim60, TextAnchor.MiddleLeft, FontStyle.Normal);
-            Place(h.rectTransform, new Vector2(0f, 0.5f), new Vector2(40f, -26f), new Vector2(950f, 34f), new Vector2(0f, 0.5f));
-            var b = FlatBtn(row.transform, button, new Color(1f, 1f, 1f, 0.12f), Color.white, new Vector2(1f, 0.5f), new Vector2(-170f, 0f), new Vector2(280f, 76f), 28, onClick);
-            y -= 140f;
-            return b.GetComponentInChildren<Text>();
-        }
-
         public void ShowSettings()
         {
             ShowOnly(settingsScreen);

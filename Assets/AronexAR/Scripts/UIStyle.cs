@@ -71,23 +71,6 @@ namespace Aronex
             return t;
         }
 
-        /// <summary>Vertical fade from transparent (bottom) to the colour (top), or the reverse.</summary>
-        static Texture2D Fade(Color c, bool up)
-        {
-            string key = "f" + c + up;
-            if (texCache.TryGetValue(key, out var t) && t != null) return t;
-            t = new Texture2D(2, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            for (int y = 0; y < 64; y++)
-            {
-                float k = y / 63f;
-                var col = new Color(c.r, c.g, c.b, c.a * (up ? k : 1f - k));
-                t.SetPixel(0, y, col); t.SetPixel(1, y, col);
-            }
-            t.Apply();
-            texCache[key] = t;
-            return t;
-        }
-
         RawImage Raw(Transform parent, string name, Texture tex, Color tint, bool raycast = false)
         {
             var r = NewRect(name, parent).gameObject.AddComponent<RawImage>();
@@ -165,19 +148,6 @@ namespace Aronex
             var pt = Txt(plus.transform, "+", 38, Color.black);
             Stretch(pt.rectTransform);
             return t;
-        }
-
-        /// <summary>Label + value + thin bar, for gun stats.</summary>
-        void StatLine(Transform parent, string label, string value, float v, float y, float width, Color fill)
-        {
-            var l = Txt(parent, label, 20, Dim60, TextAnchor.MiddleLeft);
-            Place(l.rectTransform, new Vector2(0f, 1f), new Vector2(0f, y), new Vector2(width * 0.6f, 28f), new Vector2(0f, 1f));
-            var val = Txt(parent, value, 22, Color.white, TextAnchor.MiddleRight);
-            Place(val.rectTransform, new Vector2(0f, 1f), new Vector2(width, y), new Vector2(width * 0.5f, 28f), new Vector2(1f, 1f));
-            var bg = Img(parent, "Bar", new Color(1f, 1f, 1f, 0.1f));
-            Place(bg.rectTransform, new Vector2(0f, 1f), new Vector2(0f, y - 32f), new Vector2(width, 8f), new Vector2(0f, 1f));
-            var f = Img(bg.transform, "Fill", fill);
-            SetFill(f.rectTransform, Mathf.Clamp(v, 0.04f, 1f));
         }
 
         // ---------------- gun thumbnails ----------------

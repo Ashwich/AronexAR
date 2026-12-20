@@ -689,7 +689,7 @@ namespace Aronex
             if (NetGame.Active && tracker != null && tracker.Working)
             {
                 // Body tracking (every phone): the shot lands where the body points say it does.
-                personBody = tracker.Seen;
+                personBody = tracker.SeenForShot(cam);
                 if (personBody != null) personShotTarget = NetGame.I.PlayerForBody(personBody, cam);
                 if (personShotTarget != null && NetGame.I.SameTeam(personShotTarget))
                 {
@@ -711,7 +711,7 @@ namespace Aronex
                 if (t != null && t.avatar != null)
                 {
                     Vector3 to = t.avatar.transform.position + Vector3.up * 1.1f - ct.position;
-                    float tol = Mathf.Atan2(0.55f, Mathf.Max(0.5f, to.magnitude)) * Mathf.Rad2Deg + 4f;
+                    float tol = Mathf.Atan2(0.75f, Mathf.Max(0.5f, to.magnitude)) * Mathf.Rad2Deg + 7f;
                     if (Vector3.Angle(aim, to) < tol) personShotTarget = t;
                 }
             }
@@ -825,7 +825,7 @@ namespace Aronex
                 {
                     var v3 = cam.WorldToViewportPoint(ray.origin + ray.direction);
                     vp = new Vector2(v3.x, v3.y);
-                    zone = PeopleTracker.HitTest(personBody, vp, Screen.height * 0.012f);
+                    zone = PeopleTracker.HitTest(personBody, vp, Screen.height * 0.03f);   // forgiving: the points lag the picture a little
                     dist = PeopleTracker.Distance(personBody, cam);
                 }
                 else dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
@@ -842,6 +842,7 @@ namespace Aronex
                         VFX.Sparks(at, -ray.direction, Skin.beam);
                         VFX.Burst(at, head ? Palette.Red : new Color(1f, 0.35f, 0.15f), head ? 22 : 12, 2.2f, 0.03f, 0.3f, stretch: true, radius: 0.03f);
                         UIManager.I.PersonHit(head, vp);
+                        VFX.DamageNumber(at, dmg, head);   // how much this bullet did (no health bars on other players)
                         anyHit = true;
                         anyStrong |= head;
                         if (tracer) VFX.Tracer(start, at, Color.Lerp(Skin.beam, FlashColor, 0.5f));

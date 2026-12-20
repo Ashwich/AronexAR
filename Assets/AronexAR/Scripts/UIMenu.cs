@@ -78,8 +78,6 @@ namespace Aronex
             hintText = DText(f, "", 0, 552, 1280, 26, 18, DInk, DF.SansBold, TextAnchor.MiddleCenter);
 
             // RefreshMenu still writes these; they are not shown in this layout.
-            droneBest = DText(f, "", 0, 0, 1, 1, 1, Color.clear);
-            droneBest.gameObject.SetActive(false);
             armoryEquipped = DText(f, "", 0, 0, 1, 1, 1, Color.clear);
             armoryEquipped.gameObject.SetActive(false);
         }

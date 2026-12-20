@@ -36,7 +36,7 @@ namespace Aronex
             titleTag = DRect(f, "TitleTag", 48, 176, 900, 27);
 
             // 3D preview (a render texture), behind the panels.
-            previewImg = DArt(f, "none", 20, 200, 880, 300);
+            previewImg = DArt(f, "none", 20, 206, 880, 216);
 
             statPanel = DRect(f, "Stats", 892, 92, 340, 324);
             upgList = DRect(f, "Upgrades", 780, 92, 452, 320);
@@ -82,7 +82,8 @@ namespace Aronex
         /// <summary>Where the preview, action box and strip sit for the current tab.</summary>
         void LayoutPreview()
         {
-            float x = 20, y = 200, w = 880, h = 300;
+            // the preview sits between the title tag and the card strip, so nothing hides part of the gun
+            float x = 20, y = 206, w = 880, h = 216;
             if (armoryTab == 1) { x = 20; w = 740; }
             if (armoryTab == 3) { x = 100; w = 860; }
             var r = previewImg.rectTransform;
@@ -96,8 +97,12 @@ namespace Aronex
 
             // the strip leaves room on the right for the action box on the ATTACH tab
             stripView.sizeDelta = new Vector2(armoryTab == 3 ? 980f : 1280f, 146f);
-            stripView.GetComponent<ScrollRect>().horizontalNormalizedPosition = 0f;
+            // keep the strip where it was scrolled to; only a new tab starts it from the left
+            if (stripTab != armoryTab) { stripTab = armoryTab; stripView.GetComponent<ScrollRect>().horizontalNormalizedPosition = 0f; }
+            FramePreview();
         }
+
+        int stripTab = -1;
 
         void PlaceAction(float x, float y, float w, float h)
         {

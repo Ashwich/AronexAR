@@ -22,7 +22,7 @@ namespace Aronex
         Sprite circle, ring, softRect;
 
         // Menu
-        Text levelText, xpText, zombieBest, droneBest, armoryEquipped, hintText, menuCoins;
+        Text levelText, xpText, zombieBest, armoryEquipped, hintText, menuCoins;
         RectTransform xpFill;
         // Scan
         RectTransform scanBar;
@@ -229,26 +229,6 @@ namespace Aronex
             f.targetGraphic = bg;
             f.text = value;
             return f;
-        }
-
-        /// <summary>A settings cog: 8 teeth around a ring.</summary>
-        static Sprite GearSprite()
-        {
-            const int n = 128;
-            var t = new Texture2D(n, n, TextureFormat.RGBA32, true);
-            for (int y = 0; y < n; y++)
-                for (int x = 0; x < n; x++)
-                {
-                    float dx = x + 0.5f - n / 2f, dy = y + 0.5f - n / 2f;
-                    float d = Mathf.Sqrt(dx * dx + dy * dy), ang = Mathf.Atan2(dy, dx);
-                    float tooth = Mathf.Clamp01((Mathf.Cos(ang * 8f) - 0.25f) * 4f);           // 8 square-ish teeth
-                    float outerR = Mathf.Lerp(44f, 60f, tooth);
-                    float a = Mathf.Clamp01(outerR - d) * Mathf.Clamp01(d - 19f);             // ring with a hole
-                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            t.Apply(true);
-            t.wrapMode = TextureWrapMode.Clamp;
-            return Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
         }
 
         static Sprite MakeCircleSprite(bool hollow)
@@ -640,9 +620,7 @@ namespace Aronex
             xpFill.sizeDelta = new Vector2(104f * Mathf.Clamp01(max ? 1f : Progression.XP / (float)Progression.XPToNext(lvl)), 8f);
             menuCoins.text = Economy.Coins.ToString();
             int bz = Progression.BestWave(GameMode.ZombieSurvival);
-            int bd = Progression.BestWave(GameMode.DroneAssault);
             zombieBest.text = bz > 0 ? "Best: wave " + bz : "New: no best yet";
-            droneBest.text = bd > 0 ? "BEST  WAVE " + bd + " / " + GameManager.DroneWaves : "NEW";
             RefreshShowcase();
             armoryEquipped.text = "Gun: " + Economy.Equipped.name + "   Skin: " + Progression.Equipped.name;
             bool desktop = ARRig.I != null && ARRig.I.Desktop;
@@ -851,7 +829,7 @@ namespace Aronex
                 if (gm.Score != shownScore) { shownScore = gm.Score; scoreText.text = gm.Score.ToString("N0"); }
                 timerText.text = "";
                 if (gm.Enemies.Count != shownEnemies) { shownEnemies = gm.Enemies.Count; enemiesText.text = "ENEMIES " + shownEnemies; }
-                waveText.text = gm.Mode == GameMode.DroneAssault ? "WAVE " + gm.Wave + "/" + GameManager.DroneWaves : "WAVE " + gm.Wave;
+                waveText.text = "WAVE " + gm.Wave;
             }
 
             int ammoKey = gun.Ammo * 10000 + gun.Reserve;

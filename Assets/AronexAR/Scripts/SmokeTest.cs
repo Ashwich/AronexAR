@@ -50,7 +50,7 @@ namespace Aronex
 
         static readonly string[] StrKeys = { "aronex_owned", "aronex_gun", "aronex_skin", "aronex_name" };
         static readonly string[] IntKeys = { "aronex_coins", "aronex_coins_total", "aronex_level", "aronex_xp",
-            "aronex_best_ZombieSurvival", "aronex_best_DroneAssault" };
+            "aronex_best_ZombieSurvival" };
         readonly System.Collections.Generic.Dictionary<string, object> saved = new System.Collections.Generic.Dictionary<string, object>();
 
         // The run buys guns and earns XP; put the developer's own editor progress back afterwards.
@@ -174,6 +174,17 @@ namespace Aronex
             log.AppendLine("[speed] armory opened in " + (Time.realtimeSinceStartup - t00).ToString("0.00") + " s");
             yield return Wait(2.5f);
             Shot("02_armory");
+            UIManager.I.ArmoryStripScrollForTest(0.6f);
+            yield return Wait(0.3f);
+            foreach (var gid in new[] { "apo", "asmg", "rpg", "hpmg" })
+            {
+                UIManager.I.ArmoryPreviewForTest(gid);
+                yield return Wait(1.2f);
+                Shot("02a_armory_" + gid);
+            }
+            float sp = UIManager.I.ArmoryStripPosForTest;
+            log.AppendLine("[armory] strip position after picking guns: " + sp.ToString("0.00"));
+            if (sp < 0.3f) { errors++; log.AppendLine("[armory] ERROR the card strip jumped back to the start"); }
             UIManager.I.ArmoryTab(1);
             yield return Wait(0.6f);
             Shot("02b_upgrades");
@@ -722,20 +733,6 @@ namespace Aronex
             NetGame.I.Leave();
             GameManager.I.GoToMenu();
             yield return Wait(1f);
-
-            Step("drones");
-            GameManager.I.StartGame(GameMode.DroneAssault);
-            yield return Wait(6f);
-            Shot("18_drones");
-            KillAll();
-            yield return Wait(0.6f);
-            Shot("18b_drone_burst_smoke");
-            yield return Wait(1.2f);
-            Shot("18c_drone_smoke_later");
-            until = Time.realtimeSinceStartup + 8f;
-            while (Time.realtimeSinceStartup < until) { pw.PressFire(); yield return Wait(0.12f); }
-            pw.ReleaseFire();
-            Shot("19_drone_fight");
 
             Step("done");
             File.WriteAllText(Path.Combine(outDir, "report.txt"), "ERRORS: " + errors + "\n\n" + log);

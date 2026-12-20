@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 namespace Aronex
 {
-    public enum GameMode { ZombieSurvival, DroneAssault, Multiplayer }
+    public enum GameMode { ZombieSurvival, Multiplayer }
     public enum GameState { Menu, Scanning, Playing, GameOver }
 
     public interface IDamageable
@@ -111,14 +111,6 @@ namespace Aronex
     /// <summary>Builds characters and props out of primitives.</summary>
     public static class Prim
     {
-        public static Transform Pivot(string name, Transform parent, Vector3 localPos)
-        {
-            var t = new GameObject(name).transform;
-            t.SetParent(parent, false);
-            t.localPosition = localPos;
-            return t;
-        }
-
         public static GameObject Make(PrimitiveType type, Transform parent, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider = false)
         {
             var go = GameObject.CreatePrimitive(type);

@@ -10,7 +10,7 @@ namespace Aronex
     {
         public static GameManager I { get; private set; }
 
-        public const int DroneWaves = 10, StartGrenades = 3, MaxGrenades = 5;
+        public const int StartGrenades = 3, MaxGrenades = 5;
 
         public GameState State { get; private set; } = GameState.Menu;
         public GameMode Mode { get; private set; }
@@ -36,7 +36,7 @@ namespace Aronex
             if (e is Zombie z && z.Kind == ZombieKind.Boss) bossReturning = true;
             returning++;
             nextReturn = Time.time + Random.Range(6f, 10f);
-            UIManager.I.Toast(e is Drone ? "A DRONE LOST YOU  -  it will be back" : "A ZOMBIE LOST YOUR TRAIL  -  it will be back");
+            UIManager.I.Toast("A ZOMBIE LOST YOUR TRAIL  -  it will be back");
         }
 
         /// <summary>Asks for an ammo crate soon (used when the player runs dry).</summary>
@@ -52,7 +52,7 @@ namespace Aronex
             // Returning enemies come back near the player.
             if (returning > 0 && Time.time >= nextReturn && Mode != GameMode.Multiplayer)
             {
-                bool back = Mode == GameMode.ZombieSurvival ? SpawnZombie(Random.Range(0, 5)) : SpawnDrone();
+                bool back = SpawnZombie(Random.Range(0, 5));
                 if (back) returning--;
                 nextReturn = Time.time + (back ? Random.Range(2f, 4f) : 0.4f);
             }
@@ -94,19 +94,6 @@ namespace Aronex
                           : World.OpenPoint(cam.position, dir, 4f, 9f, FloorY, 180f);
         }
 
-        /// <summary>Distance from the player to the nearest enemy, in metres (or -1).</summary>
-        public float NearestEnemyDistance()
-        {
-            float best = -1f;
-            foreach (var e in Enemies)
-            {
-                if (e == null || e.Dead) continue;
-                float d = e.Distance;
-                if (best < 0f || d < best) best = d;
-            }
-            return best;
-        }
-
         void Awake() => I = this;
 
         public void StartGame(GameMode mode)
@@ -145,9 +132,7 @@ namespace Aronex
             while (State == GameState.Playing)
             {
                 Wave++;
-                bool zombies = Mode == GameMode.ZombieSurvival;
-                UIManager.I.Banner(zombies ? "WAVE " + Wave : "WAVE " + Wave + " / " + DroneWaves,
-                                   !zombies ? "HOSTILE DRONES INBOUND" : BossWave ? Zombie.BossName(Wave) + " IS COMING" : "THE DEAD ARE RISING");
+                UIManager.I.Banner("WAVE " + Wave, BossWave ? Zombie.BossName(Wave) + " IS COMING" : "THE DEAD ARE RISING");
                 Sfx.Play("wave", 0.8f);
                 yield return new WaitForSeconds(2.2f);
                 yield return StartCoroutine(SpawnWave());
@@ -157,12 +142,6 @@ namespace Aronex
                 int bonus = 10 * Wave;
                 RunXP += bonus;
                 Score += 250 * Wave;
-                if (Mode == GameMode.DroneAssault && Wave >= DroneWaves)
-                {
-                    CollectCoin(3);
-                    EndGame(true);
-                    yield break;
-                }
                 var pw = PlayerWeapon.I;
                 bool nade = pw.Grenades < MaxGrenades;
                 if (nade) pw.Grenades++;
@@ -188,15 +167,14 @@ namespace Aronex
 
         IEnumerator SpawnWave()
         {
-            bool z = Mode == GameMode.ZombieSurvival;
-            int total = z ? 3 + Wave * 2 : 1 + Wave;
-            int maxAlive = z ? Mathf.Min(4 + Wave, 9) : Mathf.Min(2 + Wave / 2, 5);
-            float interval = z ? Mathf.Max(0.6f, 2.2f - Wave * 0.15f) : Mathf.Max(0.8f, 1.8f - Wave * 0.08f);
+            int total = 3 + Wave * 2;
+            int maxAlive = Mathf.Min(4 + Wave, 9);
+            float interval = Mathf.Max(0.6f, 2.2f - Wave * 0.15f);
             for (int i = 0; i < total; i++)
             {
                 while (State == GameState.Playing && Enemies.Count >= maxAlive) yield return null;
                 if (State != GameState.Playing) yield break;
-                while (State == GameState.Playing && !(z ? SpawnZombie(i) : SpawnDrone())) yield return new WaitForSeconds(0.3f);
+                while (State == GameState.Playing && !SpawnZombie(i)) yield return new WaitForSeconds(0.3f);
                 yield return new WaitForSeconds(interval);
             }
         }
@@ -240,13 +218,6 @@ namespace Aronex
             return true;
         }
 
-        bool SpawnDrone()
-        {
-            if (!SpawnPoint(3f, 7f, out var p)) return false;
-            p.y = FloorY + Random.Range(1.5f, 2.1f);   // under a normal ceiling
-            Drone.Spawn(p, Wave);
-            return true;
-        }
 
         public void RegisterKill(Enemy e)
         {
@@ -316,7 +287,6 @@ namespace Aronex
             Enemies.Clear();
             foreach (var z in FindObjectsByType<Zombie>()) Destroy(z.gameObject);   // bodies still on the floor
             VFX.ClearHoles();
-            foreach (var p in FindObjectsByType<Projectile>()) Destroy(p.gameObject);
             foreach (var c in FindObjectsByType<Coin>()) Destroy(c.gameObject);
             foreach (var a in FindObjectsByType<AmmoBox>()) Destroy(a.gameObject);
             returning = 0;

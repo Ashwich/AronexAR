@@ -14,6 +14,7 @@ Shader "Hidden/Aronex/AffineSample"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _Ax, _Ay, _Size;   // _Size = (frame w, frame h, output size, 0)
+            float _Gamma;             // < 1 lifts a dark or backlit picture, > 1 tames a washed-out one
 
             fixed4 frag (v2f_img i) : SV_Target
             {
@@ -22,7 +23,9 @@ Shader "Hidden/Aronex/AffineSample"
                 float sy = _Ay.x * ox + _Ay.y * oy + _Ay.z;
                 float2 uv = float2(sx / _Size.x, 1.0 - sy / _Size.y);
                 if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return fixed4(0, 0, 0, 1);
-                return tex2D(_MainTex, uv);
+                fixed4 c = tex2D(_MainTex, uv);
+                c.rgb = pow(saturate(c.rgb), _Gamma > 0.01 ? _Gamma : 1.0);
+                return c;
             }
             ENDCG
         }

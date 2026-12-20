@@ -77,15 +77,5 @@ namespace Aronex
 
         static float EaseOut(float x) => 1f - (1f - x) * (1f - x) * (1f - x);
 
-        static Texture2D IntroGrid()
-        {
-            const int n = 32;
-            var tx = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat };
-            for (int y = 0; y < n; y++)
-                for (int x = 0; x < n; x++)
-                    tx.SetPixel(x, y, x == 0 || y == 0 ? Color.white : new Color(1f, 1f, 1f, 0f));
-            tx.Apply();
-            return tx;
-        }
     }
 }

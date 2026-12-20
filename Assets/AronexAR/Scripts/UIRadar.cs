@@ -6,7 +6,7 @@ namespace Aronex
 {
     /// <summary>
     /// Radar + distance read-outs. Everything is in real metres, because you physically walk in AR:
-    ///  - heading-up radar (20 m range, rings every 5 m) with zombies, drones, ammo and coins;
+    ///  - heading-up radar (20 m range, rings every 5 m) with zombies, ammo and coins;
     ///  - "NEAREST ENEMY 4.2 m" and a TRACKING / LOST YOU state so you know when running away is working;
     ///  - an edge-of-screen arrow pointing to the nearest ammo crate, with its distance;
     ///  - short toast messages.
@@ -155,9 +155,8 @@ namespace Aronex
             foreach (var e in gm.Enemies)
             {
                 if (e == null || e.Dead) continue;
-                bool drone = e is Drone;
-                Color c = e.Lost ? new Color(0.6f, 0.6f, 0.6f, 0.7f) : drone ? Palette.Orange : Palette.Red;
-                Blip(cam, e.transform.position, c, drone ? 13f : 15f, drone, true);
+                Color c = e.Lost ? new Color(0.6f, 0.6f, 0.6f, 0.7f) : Palette.Red;
+                Blip(cam, e.transform.position, c, 15f, false, true);
                 float d = e.Distance;
                 if (e.Lost) lost++; else tracking++;
                 if (nearest < 0f || d < nearest) { nearest = d; nearestE = e; }

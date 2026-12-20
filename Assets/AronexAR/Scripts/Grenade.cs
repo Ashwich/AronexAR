@@ -242,8 +242,6 @@ namespace Aronex
                     float d = Vector3.Distance(e.Center, pos);
                     if (d < Radius) e.TakeDamage(MaxDamage * Mathf.Pow(1f - d / Radius, 0.7f), e.Center, false);
                 }
-                foreach (var c in FindObjectsByType<Projectile>())
-                    if (Vector3.Distance(c.transform.position, pos) < Radius) c.TakeDamage(1f, c.transform.position, false);
             }
             // Anyone close to the blast (including you) gets hurt. In multiplayer each phone checks itself.
             var cam = ARRig.I.Cam.transform.position;
