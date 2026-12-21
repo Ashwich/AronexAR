@@ -5,18 +5,18 @@ namespace Aronex
 {
     /// <summary>
     /// Multiplayer layer drawn over the real people in the camera picture: name tag and health bar that follow the
-    /// person, a red flash along their body when hit, a glowing break-up when eliminated, a red arrow showing where
-    /// a shot came from, a pointer to the other player when nobody is on screen, and the spawn shield.
+    /// person, a glowing break-up when eliminated, blood on your own screen when you are shot (on the side the shot
+    /// came from), a pointer to the other player when nobody is on screen, and the spawn shield.
     /// </summary>
     public partial class UIManager
     {
         /// <summary>The player whose real body is on screen now (255 = none).</summary>
         public byte TrackedId { get; private set; } = 255;
 
-        RectTransform peopleRoot, pTag, pTagFill, dmgDir, edgeArrow;
-        Image pTagFillImg, dmgDirImg, edgeArrowImg;
+        RectTransform peopleRoot, pTag, pTagFill, edgeArrow;
+        Image pTagFillImg, edgeArrowImg;
         Text pTagName, keepText, shieldText;
-        float flashT, flashDur = 0.3f, dmgDirT, shieldUntil, lostSince, pShownHp = 100f;
+        float flashT, flashDur = 0.3f, shieldUntil, lostSince, pShownHp = 100f;
         Color flashCol = Color.red;
         Vector2 pTagPos;
 
@@ -39,14 +39,7 @@ namespace Aronex
             bg.gameObject.SetActive(false);   // other players' health is not shown
             pTag.gameObject.SetActive(false);
 
-            dmgDir = NewRect("DamageFrom", hud.transform);
-            Place(dmgDir, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f));
-            dmgDirImg = Img(dmgDir, "Arc", Color.clear);
-            dmgDirImg.sprite = softRect;
-            Place(dmgDirImg.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 330f), new Vector2(300f, 44f));
-            var tip = Img(dmgDirImg.transform, "Tip", Color.white);
-            tip.sprite = circle;
-            Place(tip.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, 6f), new Vector2(34f, 34f));
+            BuildBlood();
 
             edgeArrow = NewRect("EdgeArrow", hud.transform);
             Place(edgeArrow, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(70f, 70f));
@@ -125,16 +118,6 @@ namespace Aronex
             Sfx.Play("crit", 0.7f, 0.7f);
         }
 
-        /// <summary>We were shot: a red arc on the side the shot came from.</summary>
-        public void DamageFrom(Vector3 attackerWorld)
-        {
-            var cam = ARRig.I.Cam.transform;
-            Vector3 f = Vector3.ProjectOnPlane(cam.forward, Vector3.up), to = Vector3.ProjectOnPlane(attackerWorld - cam.position, Vector3.up);
-            if (to.sqrMagnitude < 0.01f || f.sqrMagnitude < 0.001f) return;
-            float ang = Vector3.SignedAngle(f, to, Vector3.up);
-            dmgDir.localRotation = Quaternion.Euler(0f, 0f, -ang);
-            dmgDirT = 1.2f;
-        }
 
         public void ShowShield(float seconds) => shieldUntil = Time.time + seconds;
 
@@ -178,10 +161,7 @@ namespace Aronex
 
             flashT = Mathf.Max(0f, flashT - dt);
 
-            // Red arc toward whoever shot us
-            dmgDirT = Mathf.Max(0f, dmgDirT - dt);
-            dmgDirImg.color = new Color(1f, 0.1f, 0.08f, Mathf.Clamp01(dmgDirT) * 0.85f);
-            dmgDirImg.transform.GetChild(0).GetComponent<Image>().color = new Color(1f, 0.2f, 0.15f, Mathf.Clamp01(dmgDirT));
+            UpdateBlood(dt);
 
             // Nobody on screen for a while: point at the nearest opponent
             bool lost = false;

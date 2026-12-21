@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.google.ads.mobile": "11.7.0",
     "com.unity.2d.sprite": "1.0.0",
     "com.unity.2d.tilemap": "1.0.0",
     "com.unity.ai.inference": "2.6.1",
@@ -57,5 +58,14 @@
     "com.unity.xr.arfoundation": "6.7.1",
     "com.unity.xr.arkit": "6.7.1",
     "com.unity.xr.legacyinputhelpers": "6.0.0"
-  }
+  },
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.google.ads.mobile"
+      ]
+    }
+  ]
 }

@@ -77,7 +77,7 @@ namespace Aronex
         /// <summary>A short message in the middle of the screen.</summary>
         public void Toast(string msg)
         {
-            if (toastText == null) return;
+            if (toastText == null || !hud.activeSelf) { Notice(msg); return; }
             toastText.text = msg;
             toastT = 0f;
         }

@@ -63,6 +63,18 @@ namespace AronexEditor
             services.AddString("_aronex._udp");
             rootDict.SetBoolean("ITSAppUsesNonExemptEncryption", false);   // no custom encryption: skips the TestFlight export question
             plist.WriteToFile(plistPath);
+
+            // Sign in with Apple (Plugins/iOS/AronexAppleSignIn.mm) and in-app purchases. The App Store
+            // provisioning profile must include the Sign in with Apple capability.
+            string projPath = PBXProject.GetPBXProjectPath(path);
+            var proj = new PBXProject();
+            proj.ReadFromFile(projPath);
+            proj.AddFrameworkToProject(proj.GetUnityFrameworkTargetGuid(), "AuthenticationServices.framework", false);
+            proj.WriteToFile(projPath);
+            var caps = new ProjectCapabilityManager(projPath, "Unity-iPhone/Aronex.entitlements", null, proj.GetUnityMainTargetGuid());
+            caps.AddSignInWithApple();
+            caps.AddInAppPurchase();
+            caps.WriteToFile();
         }
     }
 #endif

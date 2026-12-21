@@ -604,10 +604,11 @@ namespace Aronex
 
                     // A real shot through the game at a spot on the body -> damage reaches the host's game
                     UIManager.I.PersonHit(false, new Vector2(0.5f, 0.5f));
-                    UIManager.I.DamageFrom(cam.position + cam.right * 3f);
+                    UIManager.I.Blood(cam.position + cam.right * 3f, 30f, false);
+                    UIManager.I.Blood(null, 60f, true);
                     UIManager.I.ShowShield(2f);
                     yield return Wait(0.08f);
-                    Shot("23b_person_tag_hitflash");
+                    Shot("23b_person_tag_blood");
                     log.AppendLine("[pose] tag on player id " + UIManager.I.TrackedId);
                     if (UIManager.I.TrackedId != 77) { errors++; log.AppendLine("[pose] ERROR the person on screen was not matched to the player"); }
                     if (PeopleTracker.HitTest(b, new Vector2(0.5f, 0.5f)) != PeopleTracker.Zone.None)
@@ -664,12 +665,12 @@ namespace Aronex
                 log.AppendLine("[check] hit on an enemy standing BEHIND the shooter: hp " + hpB.ToString("0") + " -> " + foe.hp.ToString("0") + ", rejected " + (ng.RejectedHits - rej0));
                 if (foe.hp < hpB) { errors++; log.AppendLine("[check] ERROR impossible hit (target behind) was accepted"); }
 
-                foe.arenaPos = front; foe.poseAt = Time.time; foe.hp = 1000f;   // stays alive through the burst
+                foe.arenaPos = front; foe.poseAt = Time.time; foe.hp = 2000f;   // stays alive through the burst
                 yield return Wait(1.1f);
                 foe.poseAt = Time.time;
                 int rej1 = ng.RejectedHits;
                 for (int i = 0; i < 25; i++) ng.ReportHit(foe.id, 60f, false);   // 1500 damage at once: more than any gun can fire in a second
-                float dealt = 1000f - foe.hp;
+                float dealt = 2000f - foe.hp;
                 var gdef = Weapons.Get(me.gun);
                 log.AppendLine("[check] 25 x 60 damage in one frame (gun " + gdef.name + ", " + gdef.Dps.ToString("0") + " dps): accepted " + dealt.ToString("0") + ", rejected " + (ng.RejectedHits - rej1));
                 if (ng.RejectedHits - rej1 == 0 || dealt >= 1499f) { errors++; log.AppendLine("[check] ERROR fire-rate check let everything through"); }

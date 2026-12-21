@@ -41,7 +41,15 @@ namespace Aronex
             float dist = Distance;
             // A real wall or table between us hides the player (checked a few times a second).
             losT -= dt;
-            if (losT <= 0f) { losT = 0.2f; CanSee = !World.Blocked(Center, Player.position); }
+            if (losT <= 0f)
+            {
+                losT = 0.2f;
+                // Close by, a zombie always gets you (a table or sofa box between you must not save a crouching
+                // player). Farther away, seeing either the phone or where the player's chest is counts.
+                var pp = Player.position;
+                var chest = new Vector3(pp.x, Mathf.Max(pp.y, GameManager.I.FloorY + 1.1f), pp.z);
+                CanSee = dist < 1.8f * transform.localScale.y || !World.Blocked(Center, pp) || !World.Blocked(Center, chest);
+            }
             hiddenFor = CanSee ? 0f : hiddenFor + dt;
             if (!Lost)
             {

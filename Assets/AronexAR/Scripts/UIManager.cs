@@ -74,6 +74,36 @@ namespace Aronex
             Settings.Apply();
             ShowMenu();
             BuildIntro();
+            BuildNotice();
+            Ads.Init();
+            Store.Init();
+        }
+
+        Text noticeText;
+        float noticeT = 99f;
+
+        /// <summary>Messages outside the game (shop, sign-in): on top of every screen.</summary>
+        void BuildNotice()
+        {
+            noticeText = Txt(root, "", 30, Color.white, TextAnchor.MiddleCenter);
+            Place(noticeText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(1400f, 60f));
+            Glow(noticeText, Color.black, 2.5f);
+            noticeText.raycastTarget = false;
+        }
+
+        public void Notice(string msg)
+        {
+            if (noticeText == null) return;
+            noticeText.text = msg;
+            noticeT = 0f;
+            noticeText.transform.SetAsLastSibling();
+        }
+
+        void UpdateNotice(float dt)
+        {
+            if (noticeText == null) return;
+            noticeT += Time.unscaledDeltaTime;
+            noticeText.color = new Color(1f, 1f, 1f, Mathf.Clamp01(2.4f - noticeT));
         }
 
         // ================= helpers =================
@@ -542,8 +572,8 @@ namespace Aronex
             Glow(overUnlock, Palette.Orange, 2f);
 
             var size = new Vector2(560f, 120f);
-            Btn(over.transform, "PLAY AGAIN", null, Palette.Lime, new Vector2(0.5f, 0f), new Vector2(-300f, 110f), size, () => StartMode(lastMode), out _);
-            Btn(over.transform, "MAIN MENU", null, Palette.Cyan, new Vector2(0.5f, 0f), new Vector2(300f, 110f), size, () => GameManager.I.GoToMenu(), out _);
+            Btn(over.transform, "PLAY AGAIN", null, Palette.Lime, new Vector2(0.5f, 0f), new Vector2(-300f, 110f), size, () => Ads.AfterGame(() => StartMode(lastMode)), out _);
+            Btn(over.transform, "MAIN MENU", null, Palette.Cyan, new Vector2(0.5f, 0f), new Vector2(300f, 110f), size, () => Ads.AfterGame(() => GameManager.I.GoToMenu()), out _);
         }
 
         static Texture2D VignetteTexture()
@@ -601,6 +631,7 @@ namespace Aronex
             shownScore = shownAmmo = shownEnemies = shownCoins = -1;
             comboText.text = "";
             vignetteA = 0f;
+            ClearBlood();
             deathRoot.SetActive(false);
             bool mp = GameManager.I.Mode == GameMode.Multiplayer;
             waveCard.SetActive(!mp);
@@ -750,6 +781,8 @@ namespace Aronex
         void Update()
         {
             float dt = Time.deltaTime;
+            Account.Pump();
+            UpdateNotice(dt);
             UpdateSync(dt);
 
             if (scan.activeSelf)

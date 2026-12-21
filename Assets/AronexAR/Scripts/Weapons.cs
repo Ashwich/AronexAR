@@ -106,7 +106,11 @@ namespace Aronex
         // ---- Multiplayer damage: set by how many body hits a gun needs, not by its zombie damage.
         public const float HeadMult = 2f, LegMult = 0.7f;
 
-        /// <summary>Body hits (full shotgun blasts, rockets) to take a full-health player down.</summary>
+        /// <summary>Per-bullet damage is set against this much health; players have NetGame.MaxHp (1000), so a kill
+        /// takes twice the hits listed below.</summary>
+        public const float DamageBase = 500f;
+
+        /// <summary>Body hits (full shotgun blasts, rockets) to take down a player with DamageBase health.</summary>
         public static float ShotsToKill(WeaponDef w)
         {
             if (w.special == Special.Rocket) return 2f;
@@ -126,7 +130,7 @@ namespace Aronex
         {
             var b = Get(w.id);
             float up = b != null && b.damage > 0f ? w.damage / b.damage : 1f;
-            return NetGame.MaxHp / ShotsToKill(w) / Mathf.Max(1, w.pellets) * up;
+            return DamageBase / ShotsToKill(w) / Mathf.Max(1, w.pellets) * up;
         }
 
         public static float MpDps(WeaponDef w) => MpDamage(w) * w.pellets / w.interval;

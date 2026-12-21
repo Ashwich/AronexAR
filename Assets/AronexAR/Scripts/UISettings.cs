@@ -7,7 +7,7 @@ namespace Aronex
     public partial class UIManager
     {
         GameObject settingsScreen, creditsRoot, pauseRoot, permRoot, syncShowBtn, syncScanBtn;
-        Text soundValue, swayValue, camValue, pauseSound, pauseSway, permTitle, permBody;
+        Text soundValue, swayValue, camValue, accHelp, accBtn, pauseSound, pauseSway, permTitle, permBody;
         Button permAction;
         bool permDismissed;
 
@@ -23,8 +23,8 @@ namespace Aronex
             DHeader(f, "Settings", ShowMenu);
             DText(f, "Aronex AR v" + Application.version, 900, 18, 332, 52, 18, DGrey, DF.SansBold, TextAnchor.MiddleRight);
 
-            // 2 x 3 grid of cards, as in the design.
-            const float cw = 584f, ch = 139.67f, gap = 16f;
+            // 2 x 4 grid of cards.
+            const float cw = 584f, ch = 110f, gap = 12f;
             int n = 0;
             Transform Cell(string title, string help)
             {
@@ -32,7 +32,7 @@ namespace Aronex
                 n++;
                 var c = DBox(f, x, y, cw, ch, DCard, false, "Row_" + title);
                 DText(c.transform, title, 22, ch / 2f - 44f, 400, 40, 34, DInk, DF.Cond, TextAnchor.LowerLeft);
-                DText(c.transform, help, 22, ch / 2f, 380, 50, 18, DGrey, DF.SansBold);
+                DText(c.transform, help, 22, ch / 2f, 380, 50, 18, DGrey, DF.SansBold).name = "Help";
                 return c.transform;
             }
 
@@ -60,6 +60,21 @@ namespace Aronex
 
             var cr = Cell("Credits", "The artists whose 3D models are in this game");
             DBtn(cr, "Show", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30, ShowCredits);
+
+            var acc = Cell("Account", "");
+            accHelp = acc.Find("Help").GetComponent<Text>();
+            accBtn = DBtn(acc, "Sign in", cw - 164, ch / 2f - 30f, 144, 60, DInk, Color.white, 30, () =>
+            {
+                if (Account.SignedIn) Account.SignOut(); else Account.SignIn();
+            }).GetComponentInChildren<Text>();
+            Account.Changed += msg => { if (!string.IsNullOrEmpty(msg)) Notice(msg); RefreshSettings(); };
+
+            var adp = Cell("Ad privacy", "Change the choices you made about ads");
+            DBtn(adp, "Open", cw - 144, ch / 2f - 30f, 124, 60, DInk, Color.white, 30, () =>
+            {
+                if (Ads.PrivacyOptionsNeeded) Ads.ShowPrivacyOptions();
+                else Notice("THERE ARE NO AD CHOICES TO CHANGE WHERE YOU ARE");
+            });
         }
 
         // Model authors. The CC BY licence asks for name, title, source, licence and a note that the work was changed.
@@ -146,6 +161,13 @@ namespace Aronex
             bool denied = ARRig.I != null && ARRig.I.CameraDenied;
             camValue.text = denied ? "Allow" : "Allowed";
             camValue.color = denied ? DPink : DGreen;
+            if (accHelp != null)
+            {
+                string who = Account.Name != "" ? Account.Name : Account.Email;
+                accHelp.text = Account.SignedIn ? "Signed in with " + Account.Provider + (who != "" ? " as " + who : "")
+                                                : "Sign in with " + Account.ProviderHere + " to use your name in multiplayer";
+                accBtn.text = Account.SignedIn ? "Sign out" : "Sign in";
+            }
             if (pauseSound != null)
             {
                 pauseSound.text = "SOUND: " + (Settings.Sound ? "ON" : "OFF");

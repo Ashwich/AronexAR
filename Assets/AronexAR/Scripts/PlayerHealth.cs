@@ -67,7 +67,7 @@ namespace Aronex
             {
                 // Show where the shot came from, and a harder buzz for a headshot.
                 var by = NetGame.I.HitByForMe(out bool head);
-                if (by != null && by.avatar != null) UIManager.I.DamageFrom(by.avatar.transform.position);
+                UIManager.I.Blood(by != null && by.avatar != null ? by.avatar.transform.position : (Vector3?)null, amount, head);
                 if (head) Haptics.Heavy(); else Haptics.Medium();
             }
             else Haptics.Medium();

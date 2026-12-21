@@ -17,8 +17,8 @@ namespace Aronex
         public const int Proto = 7;
         public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
         public const float RespawnDelay = 5f, SpawnShield = 2f;
-        /// <summary>Multiplayer health: high, so a fight lasts (about 20+ rifle hits to the body).</summary>
-        public const float MaxHp = 500f;
+        /// <summary>Multiplayer health: high, so a fight lasts (about 45 rifle hits to the body).</summary>
+        public const float MaxHp = 1000f;
         /// <summary>Match clock: long enough for the kill target (team deathmatch to 40 gets 10 minutes).</summary>
         public float MatchSeconds => Mathf.Clamp(KillLimit * 15f, 300f, 1200f);
 
@@ -474,7 +474,7 @@ namespace Aronex
             if (SameTeam(target)) return false;
             if (Time.time < target.shieldUntil) return false;
             ReportHit(target.id, dmg, head);
-            target.predHp = Mathf.Min(target.ShownHp, 999f) - dmg;   // show it at once; the host confirms
+            target.predHp = Mathf.Min(target.ShownHp, MaxHp * 2f) - dmg;   // show it at once; the host confirms
             target.predUntil = Time.time + 0.6f;
             return true;
         }
