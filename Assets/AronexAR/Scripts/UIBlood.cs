@@ -60,7 +60,7 @@ namespace Aronex
                 int i = bloodNext; bloodNext = (bloodNext + 1) % BloodSlots;
                 var im = bloodImgs[i];
                 im.sprite = bloodSprites[Random.Range(0, BloodKinds)];
-                float s = size.y * Random.Range(0.42f, 0.6f) * (head ? 1.25f : 1f) * Mathf.Lerp(0.85f, 1.15f, Mathf.Clamp01(amount / 40f));
+                float s = size.y * Random.Range(0.36f, 0.5f) * (head ? 1.25f : 1f) * Mathf.Lerp(0.85f, 1.15f, Mathf.Clamp01(amount / 40f));
                 var rt = im.rectTransform;
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(s, s);
@@ -83,7 +83,7 @@ namespace Aronex
                 // Splash in fast, hold, then fade.
                 float a = t < 0.06f ? t / 0.06f : t < 0.7f ? 1f : 1f - (t - 0.7f) / 1.3f;
                 if (a <= 0f) { im.gameObject.SetActive(false); continue; }
-                im.color = new Color(1f, 1f, 1f, 0.92f * a);
+                im.color = new Color(1f, 1f, 1f, 0.8f * a);
                 float pop = t < 0.1f ? Mathf.Lerp(0.8f, 1f, t / 0.1f) : 1f + (t - 0.1f) * 0.02f;
                 var sc = im.rectTransform.localScale;
                 im.rectTransform.localScale = new Vector3(Mathf.Sign(sc.x) * pop, pop, 1f);
@@ -104,18 +104,18 @@ namespace Aronex
             float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
 
             var balls = new System.Collections.Generic.List<Vector3>();   // x, y, radius (0..1 space, centre 0.5)
-            balls.Add(new Vector3(0.5f, 0.5f, 0.13f));
+            balls.Add(new Vector3(0.5f, 0.5f, 0.09f));
             int lumps = rnd.Next(7, 12);
             for (int i = 0; i < lumps; i++)
             {
-                float a = R(0f, 6.283f), d = R(0.04f, 0.16f);
-                balls.Add(new Vector3(0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(0.045f, 0.09f)));
+                float a = R(0f, 6.283f), d = R(0.05f, 0.15f);
+                balls.Add(new Vector3(0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(0.03f, 0.06f)));
             }
             // Streaks: chains of shrinking balls thrown outward.
             int streaks = rnd.Next(4, 8);
             for (int i = 0; i < streaks; i++)
             {
-                float a = R(0f, 6.283f), len = R(0.22f, 0.42f), r0 = R(0.03f, 0.05f);
+                float a = R(0f, 6.283f), len = R(0.25f, 0.45f), r0 = R(0.018f, 0.032f);
                 for (float t = 0.12f; t < len; t += 0.024f)
                     balls.Add(new Vector3(0.5f + Mathf.Cos(a) * t, 0.5f + Mathf.Sin(a) * t, r0 * (1f - t / len * 0.8f)));
             }
@@ -142,7 +142,7 @@ namespace Aronex
                         field += b.z * b.z / (dx * dx + dy * dy + 1e-6f);
                     }
                     // Field >= 1 is inside; turn the distance to the edge into a smooth alpha.
-                    float alpha = Mathf.Clamp01((field - 1f) * 5f + 0.5f);
+                    float alpha = Mathf.Clamp01((field - 1f) * 14f + 0.5f);   // crisp, wet-looking edge
                     foreach (var d in drops)
                     {
                         float dist = Mathf.Sqrt((fx - d.x) * (fx - d.x) + (fy - d.y) * (fy - d.y));
@@ -151,7 +151,8 @@ namespace Aronex
                     float c = Mathf.Sqrt((fx - 0.5f) * (fx - 0.5f) + (fy - 0.5f) * (fy - 0.5f));
                     // Darker, thicker blood in the middle; a wet highlight near the top-left of the blob.
                     float depth = Mathf.Clamp01(1f - c / 0.3f);
-                    float rr = Mathf.Lerp(0.62f, 0.38f, depth), gg = Mathf.Lerp(0.03f, 0.01f, depth);
+                    float rim = Mathf.Clamp01(1f - (field - 1f) * 1.5f);   // edges of the liquid are darker
+                    float rr = Mathf.Lerp(0.6f, 0.42f, depth) * (1f - 0.35f * rim), gg = Mathf.Lerp(0.03f, 0.01f, depth);
                     float hl = Mathf.Clamp01(1f - Mathf.Abs(field - 2.2f)) * 0.08f;
                     px[y * n + x] = new Color32((byte)(Mathf.Clamp01(rr + hl) * 255f), (byte)(Mathf.Clamp01(gg + hl * 0.5f) * 255f),
                                                (byte)(Mathf.Clamp01(gg + hl * 0.5f) * 255f), (byte)(alpha * 255f));
