@@ -588,6 +588,15 @@ namespace Aronex
                                    ", screen middle " + PeopleTracker.HitTest(b, new Vector2(0.5f, 0.5f)) + "; distance " + PeopleTracker.Distance(b, ARRig.I.Cam).ToString("0.0") + " m");
                     if (zHead != PeopleTracker.Zone.Head || zBody != PeopleTracker.Zone.Body || zLegs != PeopleTracker.Zone.Legs || zNone != PeopleTracker.Zone.None)
                     { errors++; log.AppendLine("[pose] ERROR hit zones wrong"); }
+                    // Peeking round a wall: only the head shows, the rest is the model's guess behind the wall.
+                    var peek = new PeopleTracker.Body { score = b.score, time = b.time };
+                    for (int i = 0; i < 33; i++) { peek.pt[i] = b.pt[i]; peek.vis[i] = i <= 10 ? 0.95f : 0.1f; }
+                    var pHead = PeopleTracker.HitTest(peek, b.pt[0]);
+                    var pBody = PeopleTracker.HitTest(peek, (b.pt[11] + b.pt[12] + b.pt[23] + b.pt[24]) * 0.25f);
+                    var pLegs = PeopleTracker.HitTest(peek, Vector2.Lerp(b.pt[25], b.pt[27], 0.3f));
+                    log.AppendLine("[pose] peeking (only the head seen): head " + pHead + ", chest " + pBody + ", shin " + pLegs);
+                    if (pHead != PeopleTracker.Zone.Head || pBody != PeopleTracker.Zone.None || pLegs != PeopleTracker.Zone.None)
+                    { errors++; log.AppendLine("[pose] ERROR hidden body parts behind a wall took a hit, or the part showing did not"); }
                     // picture of what it found
                     var dbg = new Texture2D(photo.width, photo.height, TextureFormat.RGB24, false);
                     dbg.SetPixels(photo.GetPixels());

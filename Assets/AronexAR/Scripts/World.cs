@@ -171,6 +171,18 @@ namespace Aronex
             return true;
         }
 
+        /// <summary>A real wall or object (a found plane, or the depth picture) along the shot, nearer than maxDist.</summary>
+        public static bool RealWallBefore(Camera cam, Ray ray, float maxDist)
+        {
+            if (I == null || I.rays == null || ARRig.I == null || ARRig.I.Desktop || maxDist < 0.4f) return false;
+            Vector3 s = cam.WorldToScreenPoint(ray.origin + ray.direction);
+            if (s.z <= 0f || s.x < 0f || s.y < 0f || s.x > Screen.width || s.y > Screen.height) return false;
+            rayHits.Clear();
+            if (!I.rays.Raycast(new Vector2(s.x, s.y), rayHits, TrackableType.PlaneWithinPolygon | TrackableType.Depth)) return false;
+            foreach (var h in rayHits) if (h.distance > 0.3f && h.distance < maxDist) return true;
+            return false;
+        }
+
         /// <summary>Asks AR whether something real (even an undetected wall) is in front of a point that is on screen.</summary>
         static bool RealThingInFront(Camera cam, Vector3 p)
         {

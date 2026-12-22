@@ -835,10 +835,19 @@ namespace Aronex
                     dist = PeopleTracker.Distance(personBody, cam);
                 }
                 else dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
-                // The camera sees this part of their body, so nothing stands in front of it: a wall the room scan
-                // put near them (often the wall behind them) must not catch the bullet. Only when the body is not
-                // seen (shot by where they stand) does a wall clearly in front of them stop it.
-                bool blocked = personBody == null && col != null && !col.isTrigger && hit.distance < dist - Mathf.Max(1f, dist * 0.35f);
+                // Seen right now: the camera sees this part of their body (HitTest only counts parts really in
+                // sight), so nothing stands in front of it, and a wall the room scan put near them (often the wall
+                // behind them) must not catch the bullet. Not seen right now (tracking lost them a moment ago, or
+                // the shot goes by where they stand): any wall in front of them stops it.
+                bool seenNow = (personBody != null && Time.time - personBody.time < 0.35f) || personHit > 0.15f;
+                bool blocked = false;
+                if (!seenNow)
+                {
+                    float wallDist = personShotTarget.avatar != null ? Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position) : dist;
+                    float before = wallDist - 0.45f;   // they may stand right against it
+                    blocked = (col != null && !col.isTrigger && col.GetComponent<PlayerHitbox>() == null && hit.distance < before) ||
+                              World.RealWallBefore(cam, ray, before);
+                }
                 if (zone != PeopleTracker.Zone.None && !blocked)
                 {
                     bool head = zone == PeopleTracker.Zone.Head;
@@ -873,6 +882,10 @@ namespace Aronex
                 else if (ph != null && ph.owner != null && personBody != null && personShotTarget != null && ph.owner.data == personShotTarget)
                 {
                     // their real body is on screen and this shot missed it: the guessed area does not count
+                }
+                else if (ph != null && ph.owner != null && personBody == null && World.RealWallBefore(cam, ray, hit.distance - 0.45f))
+                {
+                    // the stand-in body is behind a real wall the room scan has not turned into a collider yet
                 }
                 else if (ph != null && ph.owner != null)
                 {

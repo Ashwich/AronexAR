@@ -369,7 +369,9 @@ namespace Aronex
                 if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
             }
             DbgFlag = flag;
-            if (flag < (Dim ? 0.3f : 0.4f)) { haveTrack = false; body = null; NextGamma(); return; }
+            // Kept at a lower certainty than before so someone half behind a wall stays tracked; hits only
+            // count on the parts the camera really sees (HitTest), so a weak reading cannot hit through walls.
+            if (flag < (Dim ? 0.25f : 0.32f)) { haveTrack = false; body = null; NextGamma(); return; }
 
             float W = frame.width, H = frame.height;
             var nb = new Body { score = flag, time = Time.time, camRot = capRot };
@@ -407,7 +409,13 @@ namespace Aronex
 
         public static Vector2 HeadCentre(Body b) => (b.pt[Nose] * 2f + b.pt[LEar] + b.pt[REar]) * 0.25f;
 
-        /// <summary>Where on the body a screen position (viewport) lands, with a little forgiveness in pixels.</summary>
+        /// <summary>A point counts as seen by the camera from this visibility up. The body model also guesses
+        /// where hidden parts are (behind a wall or a door frame); those guesses score low and must not take hits.</summary>
+        public const float SeenVis = 0.5f;
+
+        /// <summary>Where on the body a screen position (viewport) lands, with a little forgiveness in pixels.
+        /// Only parts the camera really sees count: someone peeking round a wall can be hit on the shoulder or
+        /// head that shows, but not on the rest of them behind the wall.</summary>
         public static Zone HitTest(Body b, Vector2 vp, float slackPx = 0f)
         {
             if (b == null) return Zone.None;
@@ -416,12 +424,15 @@ namespace Aronex
             Vector2 P(int i) => Px(b.pt[i]);
             Vector2 head = Px(HeadCentre(b));
             float headR = Mathf.Max(0.3f * L, 0.75f * (P(LEar) - P(REar)).magnitude);
-            if ((q - head).magnitude < headR + slackPx) return Zone.Head;
+            float headVis = Mathf.Max(b.vis[Nose], Mathf.Max(b.vis[LEar], b.vis[REar]));
+            headVis = Mathf.Max(headVis, Mathf.Max(b.vis[2], b.vis[5]));   // eyes
+            if (headVis >= SeenVis && (q - head).magnitude < headR + slackPx) return Zone.Head;
 
             Vector2 sh = (P(LShoulder) + P(RShoulder)) * 0.5f, hp = (P(LHip) + P(RHip)) * 0.5f;
             float half = Mathf.Max((P(LShoulder) - P(RShoulder)).magnitude, (P(LHip) - P(RHip)).magnitude) * 0.5f + 0.1f * L;
-            if (SegDist(q, sh, hp) < half + slackPx) return Zone.Body;
-            if (SegDist(q, sh, head) < 0.16f * L + slackPx) return Zone.Body;   // neck
+            if (SegDist(q, sh, hp) < half + slackPx && TorsoVis(b, q) >= SeenVis) return Zone.Body;
+            if (SegDist(q, sh, head) < 0.16f * L + slackPx && headVis >= SeenVis &&
+                Mathf.Max(b.vis[LShoulder], b.vis[RShoulder]) >= SeenVis) return Zone.Body;   // neck
             float arm = 0.12f * L + slackPx;
             if (Limb(b, q, LShoulder, LElbow, arm) || Limb(b, q, LElbow, LWrist, arm) ||
                 Limb(b, q, RShoulder, RElbow, arm) || Limb(b, q, RElbow, RWrist, arm)) return Zone.Body;
@@ -431,10 +442,36 @@ namespace Aronex
             return Zone.None;
         }
 
+        /// <summary>How visible the torso is at a screen point: the four corners (shoulders, hips) weighted by
+        /// how close the point is to each, so a body half behind a door frame counts only on the open half.</summary>
+        static float TorsoVis(Body b, Vector2 q)
+        {
+            int[] c = { LShoulder, RShoulder, LHip, RHip };
+            float wSum = 0f, vSum = 0f;
+            foreach (int i in c)
+            {
+                float d = (Px(b.pt[i]) - q).magnitude;
+                float w = 1f / (d * d + 25f);
+                wSum += w; vSum += w * b.vis[i];
+            }
+            return vSum / wSum;
+        }
+
         static bool Limb(Body b, Vector2 q, int i, int j, float r)
         {
-            if (b.vis[i] < 0.25f && b.vis[j] < 0.25f) return false;
-            return SegDist(q, Px(b.pt[i]), Px(b.pt[j])) < r;
+            Vector2 a = Px(b.pt[i]), c = Px(b.pt[j]);
+            if (SegDist(q, a, c) >= r) return false;
+            Vector2 ac = c - a;
+            float t = ac.sqrMagnitude < 1e-4f ? 0f : Mathf.Clamp01(Vector2.Dot(q - a, ac) / ac.sqrMagnitude);
+            return Mathf.Lerp(b.vis[i], b.vis[j], t) >= SeenVis;   // that part of the limb is in sight
+        }
+
+        /// <summary>Some part of the body is really in sight (not only guessed).</summary>
+        public static bool AnyVisible(Body b)
+        {
+            if (b == null) return false;
+            for (int i = 0; i < 29; i++) if (b.vis[i] >= SeenVis) return true;
+            return false;
         }
 
         static float SegDist(Vector2 p, Vector2 a, Vector2 b)
