@@ -82,11 +82,51 @@ namespace Aronex
             return r;
         }
 
-        // Picture brightness tries: normal, lifted shadows (backlit / dim room), darkened (bright light).
-        static readonly float[] Gammas = { 1f, 0.5f, 1.7f };
+        // Lighting: the picture is measured several times a second and stretched (auto levels + gamma) so the
+        // models always get a well-exposed image, in a dim room as in bright light. When they still miss a person,
+        // the next tries go brighter, then darker, around that setting.
+        static readonly float[] Gammas = { 1f, 0.6f, 1.5f };
         int gammaIx;
         Quaternion capRot = Quaternion.identity;
         void NextGamma() { gammaIx = (gammaIx + 1) % Gammas.Length; }
+
+        /// <summary>Mean brightness of the camera picture, 0..1 (before the adjustment).</summary>
+        public float Brightness { get; private set; } = 0.5f;
+        float levelLo, levelHi = 1f, autoGamma = 1f, nextMeter;
+        RenderTexture meterRT;
+        Texture2D meterTex;
+        readonly float[] lum = new float[32 * 24];
+
+        /// <summary>Dim picture: accept less certain detections (the models score dark people lower).</summary>
+        bool Dim => Brightness < 0.28f;
+
+        void Meter()
+        {
+            if (Time.time < nextMeter || frame == null) return;
+            nextMeter = Time.time + 0.25f;
+            const int mw = 32, mh = 24;
+            if (meterRT == null) { meterRT = new RenderTexture(mw, mh, 0, RenderTextureFormat.ARGB32); meterTex = new Texture2D(mw, mh, TextureFormat.RGBA32, false); }
+            Graphics.Blit(frame, meterRT);
+            var prev = RenderTexture.active;
+            RenderTexture.active = meterRT;
+            meterTex.ReadPixels(new Rect(0, 0, mw, mh), 0, 0, false);
+            RenderTexture.active = prev;
+            var px = meterTex.GetPixels32();
+            float sum = 0f;
+            for (int i = 0; i < px.Length; i++) { lum[i] = (0.299f * px[i].r + 0.587f * px[i].g + 0.114f * px[i].b) / 255f; sum += lum[i]; }
+            float mean = sum / px.Length;
+            System.Array.Sort(lum);
+            float lo = lum[(int)(lum.Length * 0.02f)], hi = lum[(int)(lum.Length * 0.98f)];
+            if (hi - lo < 0.08f) { lo = Mathf.Max(0f, mean - 0.04f); hi = Mathf.Min(1f, mean + 0.04f); }   // flat picture: stretch gently
+            // Mean after the stretch -> gamma that brings it to a mid grey.
+            float stretched = Mathf.Clamp((mean - lo) / Mathf.Max(0.02f, hi - lo), 0.03f, 0.97f);
+            float g = Mathf.Clamp(Mathf.Log(0.45f) / Mathf.Log(stretched), 0.35f, 2.2f);
+            float k = 0.35f;   // smooth over about a second
+            Brightness = Mathf.Lerp(Brightness, mean, k);
+            levelLo = Mathf.Lerp(levelLo, lo * 0.85f, k);   // keep a little of the deepest shadow detail
+            levelHi = Mathf.Lerp(levelHi, Mathf.Min(1f, hi * 1.05f), k);
+            autoGamma = Mathf.Lerp(autoGamma, g, k);
+        }
 
         const int DetSize = 224, LmSize = 256, Anchors = 2254;
         Worker det, lm;
@@ -151,6 +191,7 @@ namespace Aronex
             if (frame != null) frame.Release();
             if (detRT != null) detRT.Release();
             if (lmRT != null) lmRT.Release();
+            if (meterRT != null) meterRT.Release();
         }
 
         // One step per frame: start a model, read its result next frame (the GPU has finished by then).
@@ -187,6 +228,7 @@ namespace Aronex
                 if (Time.time < nextRun) return;
                 nextRun = Time.time + 0.06f;
                 if (!Capture()) return;
+                Meter();
                 frameNo++;
                 DbgRuns++;
                 t0 = Time.realtimeSinceStartup;
@@ -230,7 +272,9 @@ namespace Aronex
             affine.SetVector("_Ax", ax);
             affine.SetVector("_Ay", ay);
             affine.SetVector("_Size", new Vector4(frame.width, frame.height, rt.width, 0f));
-            affine.SetFloat("_Gamma", Gammas[gammaIx]);
+            affine.SetFloat("_Gamma", Mathf.Clamp(autoGamma * Gammas[gammaIx], 0.25f, 2.5f));
+            affine.SetFloat("_Lo", levelLo);
+            affine.SetFloat("_Hi", levelHi);
             Graphics.Blit(frame, rt, affine);
             TextureConverter.ToTensor(rt, tensor, new TextureTransform().SetTensorLayout(TensorLayout.NHWC));
         }
@@ -260,7 +304,7 @@ namespace Aronex
             for (int i = 0; i < Anchors; i++)
             {
                 float sc = 1f / (1f + Mathf.Exp(-Mathf.Clamp(scores[i], -80f, 80f)));
-                if (sc < 0.45f) continue;
+                if (sc < (Dim ? 0.35f : 0.45f)) continue;
                 if (sc > bs) { bs = sc; best = i; }
                 // body circle: centred on the hips, reaching to above the head
                 float hx = anchors[i, 0] * DetSize + boxes[i * 12 + 4], hy = anchors[i, 1] * DetSize + boxes[i * 12 + 5];
@@ -325,7 +369,7 @@ namespace Aronex
                 if (flag < 0f || flag > 1f) flag = 1f / (1f + Mathf.Exp(-flag));
             }
             DbgFlag = flag;
-            if (flag < 0.4f) { haveTrack = false; body = null; NextGamma(); return; }
+            if (flag < (Dim ? 0.3f : 0.4f)) { haveTrack = false; body = null; NextGamma(); return; }
 
             float W = frame.width, H = frame.height;
             var nb = new Body { score = flag, time = Time.time, camRot = capRot };

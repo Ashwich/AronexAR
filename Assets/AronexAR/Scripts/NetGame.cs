@@ -14,11 +14,14 @@ namespace Aronex
     public partial class NetGame : MonoBehaviour
     {
         public static NetGame I { get; private set; }
-        public const int Proto = 7;
+        public const int Proto = 8;
         public const float CountdownSeconds = 10f, CancelLock = 3f, DropAfter = 15f;
         public const float RespawnDelay = 5f, SpawnShield = 2f;
         /// <summary>Multiplayer health: high, so a fight lasts (about 45 rifle hits to the body).</summary>
         public const float MaxHp = 1000f;
+
+        /// <summary>Seconds between position updates sent to the others (30 per second).</summary>
+        public const float PoseInterval = 1f / 30f;
         /// <summary>Match clock: long enough for the kill target (team deathmatch to 40 gets 10 minutes).</summary>
         public float MatchSeconds => Mathf.Clamp(KillLimit * 15f, 300f, 1200f);
 
@@ -689,11 +692,11 @@ namespace Aronex
                 }
             }
 
-            // Our pose, 20 times a second (also during the countdown, so others can sync to our screen).
+            // Our pose, 30 times a second (also during the countdown, so others can sync to our screen).
             bool posing = GameManager.I.State == GameState.Playing || CurPhase == Phase.Countdown;
-            if (MyId != 255 && Calibrated && posing && Time.time - lastPose > 0.05f)
+            if (MyId != 255 && Calibrated && posing && Time.time - lastPose >= PoseInterval - 0.004f)
             {
-                lastPose = Time.time;
+                lastPose = Time.time - lastPose < PoseInterval * 2f ? lastPose + PoseInterval : Time.time;   // steady rate, no drift
                 var cam = ARRig.I.Cam.transform;
                 var p = new Pkt(Msg.Pose, MyId, 0);
                 p.W.Write(MyId);

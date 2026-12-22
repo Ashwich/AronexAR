@@ -15,6 +15,7 @@ Shader "Hidden/Aronex/AffineSample"
             sampler2D _MainTex;
             float4 _Ax, _Ay, _Size;   // _Size = (frame w, frame h, output size, 0)
             float _Gamma;             // < 1 lifts a dark or backlit picture, > 1 tames a washed-out one
+            float _Lo, _Hi;           // auto levels: the picture's darkest / brightest values stretched to 0..1
 
             fixed4 frag (v2f_img i) : SV_Target
             {
@@ -24,7 +25,9 @@ Shader "Hidden/Aronex/AffineSample"
                 float2 uv = float2(sx / _Size.x, 1.0 - sy / _Size.y);
                 if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return fixed4(0, 0, 0, 1);
                 fixed4 c = tex2D(_MainTex, uv);
-                c.rgb = pow(saturate(c.rgb), _Gamma > 0.01 ? _Gamma : 1.0);
+                float hi = _Hi > _Lo + 0.02 ? _Hi : 1.0, lo = _Hi > _Lo + 0.02 ? _Lo : 0.0;
+                c.rgb = saturate((c.rgb - lo) / (hi - lo));
+                c.rgb = pow(c.rgb, _Gamma > 0.01 ? _Gamma : 1.0);
                 return c;
             }
             ENDCG

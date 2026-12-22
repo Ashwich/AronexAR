@@ -178,7 +178,8 @@ namespace Aronex
 
         /// <summary>
         /// The player whose shared position lines up best with the body seen on screen (teammates included, so
-        /// they can be marked FRIENDLY). With one other player it is simply them if they are roughly in view.
+        /// they can be marked FRIENDLY and never hurt). Positions are shared only roughly, so when nobody lines up
+        /// closely the player nearest in direction is taken, unless that is too far off to be them.
         /// </summary>
         public Player PlayerForBody(PeopleTracker.Body b, Camera cam)
         {
@@ -186,28 +187,29 @@ namespace Aronex
             Vector2 tPx = new Vector2(torso.x * Screen.width, torso.y * Screen.height);
             float L = PeopleTracker.TorsoPx(b);
             Vector3 rayDir = cam.ViewportPointToRay(new Vector3(torso.x, torso.y, 0f)).direction;
-            Player best = null, only = null; float bestD = float.MaxValue; int count = 0;
+            float seenDist = PeopleTracker.Distance(b, cam);
+            Player best = null, only = null, nearest = null;
+            float bestD = float.MaxValue, nearestAng = float.MaxValue; int count = 0;
             foreach (var p in Players.Values)
             {
                 if (p.id == MyId || !p.alive || p.avatar == null) continue;
                 count++; only = p;
                 Vector3 chest = p.avatar.transform.position + Vector3.down * 0.35f;   // phone is at eye height
                 Vector3 v = cam.WorldToViewportPoint(chest);
-                float d;
-                if (v.z > 0.1f) d = (new Vector2(v.x * Screen.width, v.y * Screen.height) - tPx).magnitude;
-                else d = 1e6f;
+                float d = v.z > 0.1f ? (new Vector2(v.x * Screen.width, v.y * Screen.height) - tPx).magnitude : 1e6f;
                 // also consider the angle, for when the projected point is far off-screen
                 float ang = Vector3.Angle(rayDir, chest - cam.transform.position);
                 d = Mathf.Min(d, ang / Mathf.Max(1f, cam.fieldOfView) * Screen.height);
+                // two players in the same direction: the one at the distance the body appears to be
+                float far = Mathf.Abs(Vector3.Distance(cam.transform.position, chest) - seenDist);
+                d += Mathf.Max(0f, far - 1f) * 0.05f * Screen.height;
                 if (d < bestD) { bestD = d; best = p; }
+                if (ang < nearestAng) { nearestAng = ang; nearest = p; }
             }
-            if (count == 1)
-            {
-                float ang = Vector3.Angle(rayDir, only.avatar.transform.position - cam.transform.position);
-                return ang < 75f || !only.synced ? only : null;
-            }
-            float allow = Mathf.Max(3f * L, 0.3f * Screen.height);
-            return best != null && bestD < allow ? best : null;
+            if (count == 1) return nearestAng < 75f || !only.synced ? only : null;
+            float allow = Mathf.Max(3f * L, 0.35f * Screen.height);
+            if (best != null && bestD < allow) return best;
+            return nearest != null && nearestAng < 50f ? nearest : null;
         }
 
         // ================= host: is this hit believable? =================
@@ -224,10 +226,10 @@ namespace Aronex
             if (s.synced && t.synced && Time.time - s.poseAt < 1f && Time.time - t.poseAt < 1f)
             {
                 Vector3 to = t.arenaPos - s.arenaPos; to.y = 0f;
-                if (to.magnitude > 0.8f)
+                if (to.magnitude > 1.2f)
                 {
                     float bearing = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
-                    if (Mathf.Abs(Mathf.DeltaAngle(bearing, s.arenaYaw)) > 55f) return false;
+                    if (Mathf.Abs(Mathf.DeltaAngle(bearing, s.arenaYaw)) > 80f) return false;
                 }
             }
             s.dmgWindow += dmg;

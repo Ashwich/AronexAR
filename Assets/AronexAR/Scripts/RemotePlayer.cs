@@ -104,7 +104,7 @@ namespace Aronex
         void Update()
         {
             if (!hasPose) return;
-            float k = 1f - Mathf.Exp(-12f * Time.deltaTime);
+            float k = 1f - Mathf.Exp(-20f * Time.deltaTime);   // updates come 30 times a second: follow them closely
             transform.position = Vector3.Lerp(transform.position, targetPos, k);
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(0f, targetYaw, 0f), k);
 

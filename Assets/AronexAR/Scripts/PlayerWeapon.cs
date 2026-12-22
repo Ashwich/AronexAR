@@ -685,6 +685,7 @@ namespace Aronex
             bool anyHit = false, anyStrong = false;
             // Multiplayer: is the crosshair on the real person in the camera picture?
             personHit = -1f; personShotTarget = null; personBody = null;
+            bool friendOnCrosshair = false;
             var tracker = PeopleTracker.I;
             if (NetGame.Active && tracker != null && tracker.Working)
             {
@@ -693,8 +694,13 @@ namespace Aronex
                 if (personBody != null) personShotTarget = NetGame.I.PlayerForBody(personBody, cam);
                 if (personShotTarget != null && NetGame.I.SameTeam(personShotTarget))
                 {
-                    var z = PeopleTracker.HitTest(personBody, new Vector2(0.5f, 0.5f), Screen.height * 0.012f);
-                    if (z != PeopleTracker.Zone.None) UIManager.I.Toast("FRIENDLY  -  " + personShotTarget.name.ToUpper() + " is on your team");
+                    // A teammate: never hurt, and the shot does not count on anyone else through them either.
+                    var z = PeopleTracker.HitTest(personBody, new Vector2(0.5f, 0.5f), Screen.height * 0.03f);
+                    if (z != PeopleTracker.Zone.None)
+                    {
+                        friendOnCrosshair = true;
+                        UIManager.I.Toast("FRIENDLY  -  " + personShotTarget.name.ToUpper() + " is on your team");
+                    }
                     personShotTarget = null; personBody = null;
                 }
             }
@@ -704,7 +710,7 @@ namespace Aronex
                 if (seen >= 0f) personHit = seen;
                 personShotTarget = personHit > 0.15f ? NetGame.I.TargetInView(ct.position, aim) : null;
             }
-            if (NetGame.Active && personHit < 0f && personBody == null && personShotTarget == null)
+            if (NetGame.Active && !friendOnCrosshair && personHit < 0f && personBody == null && personShotTarget == null)
             {
                 // This phone can't find people in the picture (Android): a forgiving check on where they stand.
                 var t = NetGame.I.TargetInView(ct.position, aim);
@@ -825,12 +831,14 @@ namespace Aronex
                 {
                     var v3 = cam.WorldToViewportPoint(ray.origin + ray.direction);
                     vp = new Vector2(v3.x, v3.y);
-                    zone = PeopleTracker.HitTest(personBody, vp, Screen.height * 0.03f);   // forgiving: the points lag the picture a little
+                    zone = PeopleTracker.HitTest(personBody, vp, Screen.height * 0.045f);   // forgiving: the points lag the picture a little
                     dist = PeopleTracker.Distance(personBody, cam);
                 }
                 else dist = personShotTarget.avatar != null ? Mathf.Clamp(Vector3.Distance(ray.origin, personShotTarget.avatar.transform.position), 1f, 12f) : 3f;
-                // A real wall or object in front of them stops the bullet (cover works).
-                bool blocked = col != null && !col.isTrigger && hit.distance < dist - Mathf.Max(0.5f, dist * 0.25f);
+                // The camera sees this part of their body, so nothing stands in front of it: a wall the room scan
+                // put near them (often the wall behind them) must not catch the bullet. Only when the body is not
+                // seen (shot by where they stand) does a wall clearly in front of them stop it.
+                bool blocked = personBody == null && col != null && !col.isTrigger && hit.distance < dist - Mathf.Max(1f, dist * 0.35f);
                 if (zone != PeopleTracker.Zone.None && !blocked)
                 {
                     bool head = zone == PeopleTracker.Zone.Head;
